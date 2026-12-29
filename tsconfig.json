@@ -1,0 +1,29 @@
+{
+  "compilerOptions": {
+    "target": "ES2022",
+    "module": "ESNext",
+    "moduleResolution": "bundler",
+    "lib": ["ES2022", "DOM", "DOM.Iterable"],
+    "types": ["node", "temporal-polyfill/types/global"],
+    "allowImportingTsExtensions": true,
+    "allowSyntheticDefaultImports": true,
+    "esModuleInterop": true,
+    "resolveJsonModule": true,
+    "verbatimModuleSyntax": true,
+    "paths": {
+      "typed-graph-protocol": ["./src/index.ts"],
+      "typed-graph-protocol/discovery": ["./src/discovery.ts"],
+      "typed-graph-protocol/client": ["./src/client.ts"],
+      "typed-graph-protocol/codec/web": ["./src/codec/web.ts"],
+      "typed-graph-protocol/codec/json": ["./src/codec/json.ts"],
+      "typed-graph-protocol/url": ["./src/url.ts"]
+    },
+    "strict": true,
+    "noUncheckedIndexedAccess": false,
+    "noEmit": true,
+    "skipLibCheck": true,
+    "isolatedModules": true,
+    "useDefineForClassFields": true
+  },
+  "include": ["src", "tests", "vite.config.ts", "bump.config.ts"]
+}
