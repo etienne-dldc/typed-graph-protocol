@@ -111,10 +111,14 @@ A TGP v1 interaction has these stages (discovery is optional for endpoint calls)
    locate endpoints by `path`, read `ApiEndpoint.type` (`"query"`, `"mutation"`
    or `"stream"`), and inspect advertised `codec`/`get` metadata; they do not
    need to validate the `ApiTree` schema. Direct calls use only configured
-   options: `codec: "web"` or omitted for the plain-JSON base, and configured
-   `get` (default `"never"`). The package client exposes `getDiscovery()` for
-   fresh discovery fetches and `execQuery()`, `execMutation()` and
-   `execStream()` for direct calls; its direct calls never fetch discovery or
+   options: `codec: "web"` or omitted for the plain-JSON base, and `getMode`
+   (default `"never"`). The package client exports `getDiscovery(baseUrl,
+   options?)` (`TGPDiscoveryOptions`: `init?`) for fresh discovery fetches and
+   `execQuery(baseUrl, path, args?, options?)`,
+   `execMutation(baseUrl, path, args?, options?)` and
+   `execStream(baseUrl, path, args?, options?)` (`TGPExecOptions`: `codec?`,
+   `getMode?`, `temporal?`, `maxDepth?`, `maxNodes?`, `init?`) for direct calls;
+   these direct functions use only passed options and never fetch discovery or
    derive options from discovery metadata.
 4. **Call over HTTP.** In the core base, the client serializes the positional
    argument array as plain JSON and sends it with `POST` to the endpoint URL; a
@@ -558,16 +562,16 @@ extra fields outside the companion specifications it implements.
 Discovery is optional for endpoint calls. A client **MUST NOT** be required to
 fetch discovery or validate the `ApiTree`/schema before invoking an endpoint
 directly; direct calls supply the endpoint path, call form, active codec and
-active GET mode from caller configuration. A direct call uses only configured
-options: `"web"` codec or omitted for the plain-JSON base, and configured `get`
-defaulting to `"never"`. Direct calls never fetch discovery, never use
-discovery metadata to select codec or GET mode, and never refetch discovery
-after endpoint errors.
+active GET mode from caller configuration (`TGPExecOptions.codec` and
+`TGPExecOptions.getMode`). A direct call uses only configured options:
+`"web"` codec or omitted for the plain-JSON base, and `getMode` defaulting to
+`"never"`. Direct functions never fetch discovery, never use discovery metadata
+to select codec or GET mode, and never refetch discovery after endpoint errors.
 
 When a client fetches discovery (for example via the package client's
-`getDiscovery()` or to inspect endpoint metadata), it fetches with `GET` at the
-API base URL and validates the document envelope and top-level fields. Reference
-client transport behaviour:
+`getDiscovery(baseUrl, options)` or to inspect endpoint metadata), it fetches
+with `GET` at the API base URL and validates the document envelope and top-level
+fields. Reference client transport behaviour:
 
 - Sends `Accept: application/json` when the caller did not supply an `Accept`
   header; forces method `GET`.
@@ -597,9 +601,10 @@ client transport behaviour:
   **MUST** be exactly `"never"`, `"emptyOnly"` or `"urlEncoded"`; otherwise the
   client **MUST** reject discovery with the exact message
   `Invalid TGP discovery document: get must be "never", "emptyOnly" or "urlEncoded"`.
-  The package client validates `get` when fetching discovery; its direct calls
-  configure the mode out of band via `get?: TGPGetMode` (default `"never"`) and
-  never use discovery metadata to select it.
+  The package client validates `get` when fetching discovery; its direct
+  functions configure the mode out of band via `TGPExecOptions.getMode?:
+  TGPGetMode` (default `"never"`) and never use discovery metadata to select
+  it.
 - Clients are not required to validate `api` nodes, types, paths, builtins or
   other schema details from discovery. Discovery `api` is server-authoritative
   metadata; clients that use it for typing, UI or other metadata purposes may
@@ -618,12 +623,15 @@ client transport behaviour:
   discovery in memory per engine and per codec identity. It emits no
   `Cache-Control`, `ETag` or `Last-Modified` header, so HTTP-layer caching is
   left to deployment configuration.
-- The package client does not cache discovery: `getDiscovery()` fetches fresh
-  discovery via `GET` on every call without client-side discovery caching or
-  request coalescing. Its direct `execQuery()`, `execMutation()` and
-  `execStream()` calls never fetch discovery and never refetch discovery after
-  an endpoint response or error. The core protocol defines no client discovery
-  cache, refresh API, or endpoint-triggered discovery refetch behaviour.
+- The package client does not cache discovery or retain client state:
+  `getDiscovery(baseUrl, options)` fetches fresh discovery via `GET` on every
+  call using `options.init`, without client-side discovery caching or request
+  coalescing. Its direct functions `execQuery(baseUrl, path, args, options)`,
+  `execMutation(baseUrl, path, args, options)` and
+  `execStream(baseUrl, path, args, options)` use only passed `TGPExecOptions`
+  and never fetch discovery or refetch discovery after an endpoint response or
+  error. The core protocol defines no client discovery cache, refresh API, or
+  endpoint-triggered discovery refetch behaviour.
 
 ### 5.5 Exposure and filtering
 
@@ -687,20 +695,21 @@ Details and exact rules:
 
 - **Active codec:** discovery `codec: "web"` advertises the codec (absence means
   plain-JSON base; only `"web"` is defined). Direct calls use the configured
-  `codec` option (`"web"` or omitted for plain-JSON base; §5.3); the package
-  client's direct calls use only configured options and never derive codec from
-  discovery. A server uses its configured active `web` codec or the plain-JSON
-  base when no codec is active.
+  `codec` option (`TGPExecOptions.codec`: `"web"` or omitted for plain-JSON
+  base; §5.3); the package client's `execQuery`, `execMutation` and `execStream`
+  functions use only passed options and never derive codec from discovery. A
+  server uses its configured active `web` codec or the plain-JSON base when no
+  codec is active.
 - **Active GET mode:** discovery `get` advertises server GET capability (absent
-  means `"never"`). Direct calls configure `get` out of band via
-  `get?: TGPGetMode` (default `"never"`); the package client's `execQuery()`
-  uses only this configured option and never fetches discovery. In
-  `"never"`/absent mode query endpoints are POST-only with core `405` wording.
-  In `"emptyOnly"` mode GET is allowed only for zero-argument query calls with
-  no query string; non-empty arguments use POST and a server rejects a non-empty
-  GET query string with `400`. In `"urlEncoded"` mode GET uses the AQF rules and
-  limits in the [URL encoding specification](url-encoding.md). Clients **MAY**
-  always choose `POST` instead of GET.
+  means `"never"`). Direct calls configure the client option `getMode` out of
+  band (`TGPExecOptions.getMode`, default `"never"`); the package client's
+  `execQuery` uses only the passed `getMode` option and never fetches discovery.
+  In `"never"`/absent mode query endpoints are POST-only with core `405`
+  wording. In `"emptyOnly"` mode GET is allowed only for zero-argument query
+  calls with no query string; non-empty arguments use POST and a server rejects
+  a non-empty GET query string with `400`. In `"urlEncoded"` mode GET uses the
+  AQF rules and limits in the [URL encoding specification](url-encoding.md).
+  Clients **MAY** always choose `POST` instead of GET.
 - **Arguments are positional.** `args` is always a JSON array in endpoint
   argument order. In the plain-JSON base, the body is that array serialized as
   JSON. With an active codec, `codec.encode(args)` encodes the whole array as
@@ -1082,12 +1091,15 @@ extend the wire protocol or define a serialization:
 - Versioning is handled independently (§8.1); API and protocol evolution are
   not tied to discovery cache headers. Server caching is optional; reference
   server behavior is in-memory per engine and codec identity with no explicit
-  HTTP cache headers (§5.4). The package client does not cache discovery:
-  `getDiscovery()` fetches fresh discovery on every call, and direct
-  `execQuery()`, `execMutation()` and `execStream()` calls never fetch
-  discovery or refetch it after endpoint errors. The core
-  protocol defines no client discovery cache, refresh API, or endpoint-triggered
-  discovery refetch behaviour.
+  HTTP cache headers (§5.4). The package client does not cache discovery or
+  retain client state: `getDiscovery(baseUrl, options)` fetches fresh discovery
+  on every call using `options.init`, and direct
+  `execQuery(baseUrl, path, args, options)`,
+  `execMutation(baseUrl, path, args, options)` and
+  `execStream(baseUrl, path, args, options)` calls never fetch discovery or
+  refetch it after endpoint errors. The core protocol defines no client
+  discovery cache, refresh API, or endpoint-triggered discovery refetch
+  behaviour.
 
 ### 8.3 Server conformance checklist
 
@@ -1146,11 +1158,13 @@ A conforming TGP v1 core client:
 - **MUST NOT** be required to fetch or validate discovery or the `ApiTree`
   schema before calling an endpoint. Direct calls may be made with a known
   endpoint path and call form (query, mutation or stream), using a configured
-  `"web"` codec or omitted for the plain-JSON base, and a configured GET mode out
-  of band (default `"never"`). The package client's direct methods are
-  `execQuery()`, `execMutation()` and `execStream()`; they use only configured
-  options, never fetch discovery, and never refetch discovery after endpoint
-  errors.
+  `codec` option (`"web"` or omitted for the plain-JSON base), and a configured
+  `getMode` option out of band (default `"never"`). The package client exports
+  `execQuery(baseUrl, path, args?, options?)`,
+  `execMutation(baseUrl, path, args?, options?)` and
+  `execStream(baseUrl, path, args?, options?)` with `TGPExecOptions`; they use
+  only passed options, never fetch discovery, and never refetch discovery after
+  endpoint errors.
 - When a client fetches discovery, it **MUST** parse it as plain JSON and
   validate the top-level fields: reject non-1 `protocolVersion` and malformed
   discovery documents; absence of `codec` selects plain-JSON base behaviour and
@@ -1164,11 +1178,11 @@ A conforming TGP v1 core client:
   It is **NOT REQUIRED** to validate `api` nodes, types, paths, builtins or
   other schema details from discovery.
 - **MUST** follow the endpoint transport rules (§4.2): query POST (or GET under
-  the optional URL encoding extension according to the configured `get` mode;
-  clients **MAY** always choose POST instead of GET), mutation POST, and stream
-  POST with `Accept: text/event-stream`. The package client's direct methods
-  select the call form explicitly (`execQuery()`, `execMutation()`,
-  `execStream()`); clients **MUST NOT** infer an endpoint type from `returns`,
+  the optional URL encoding extension according to the configured `getMode`
+  option; clients **MAY** always choose POST instead of GET), mutation POST,
+  and stream POST with `Accept: text/event-stream`. The package client's
+  `execQuery`, `execMutation` and `execStream` functions select the call form
+  explicitly; clients **MUST NOT** infer an endpoint type from `returns`,
   builtin names or request shape.
 - **MUST** send JSON request bodies containing the arguments array (plain JSON
   in base mode; configured active codec when used; not `{path,args}`) with
@@ -1182,11 +1196,14 @@ A conforming TGP v1 core client:
   distinguish pre-stream HTTP status errors (`405`/`406`/`413`/non-2xx) from SSE
   `error` events (HTTP 200). When a codec is active, use codec-aware parsing
   from the [Codec specification](codecs.md#6-codec-aware-errors).
-- The package client does not cache discovery: `getDiscovery()` fetches fresh
-  discovery on every call, and direct `execQuery()`, `execMutation()` and
-  `execStream()` calls never fetch discovery or refetch it after endpoint
-  errors. The core protocol defines no client discovery cache, refresh API, or
-  endpoint-triggered discovery refetch behaviour. Discovery metadata is informational and **MUST NOT** be treated as
+- The package client does not cache discovery or retain client state:
+  `getDiscovery(baseUrl, options)` fetches fresh discovery on every call using
+  `options.init`, and direct `execQuery(baseUrl, path, args?, options?)`,
+  `execMutation(baseUrl, path, args?, options?)` and
+  `execStream(baseUrl, path, args?, options?)` calls never fetch discovery or
+  refetch it after endpoint errors. The core protocol defines no client
+  discovery cache, refresh API, or endpoint-triggered discovery refetch
+  behaviour. Discovery metadata is informational and **MUST NOT** be treated as
   authorization or as a substitute for server validation.
 - If the client implements the codec extension or optional URL encoding
   extension, it **MUST** also satisfy the corresponding conformance checklist in

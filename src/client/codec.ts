@@ -1,12 +1,12 @@
 import { webCodecDecode, webCodecEncode, type TCodec } from "../codec/web/index.ts";
-import type { TGPClientOptions } from "./types.ts";
+import type { TGPExecOptions } from "./types.ts";
 
 const baseJsonCodec: TCodec = {
   encode: (value: unknown) => value,
   decode: (value: unknown) => value,
 };
 
-function resolveWebCodec(options: TGPClientOptions): TCodec {
+function resolveWebCodec(options: TGPExecOptions): TCodec {
   if (
     options.temporal === undefined &&
     options.maxDepth === undefined &&
@@ -28,7 +28,7 @@ function resolveWebCodec(options: TGPClientOptions): TCodec {
   };
 }
 
-export function resolveClientCodec(options: TGPClientOptions): TCodec {
+export function resolveClientCodec(options: TGPExecOptions): TCodec {
   if (options.codec === "web") {
     return resolveWebCodec(options);
   }

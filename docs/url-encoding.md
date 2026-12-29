@@ -115,13 +115,16 @@ interface DiscoveryV1WithGetAndCodec {
   extension. Companion fields are optional; a server implementing both
   companions may emit the combined shape `{ protocolVersion, get, codec, api }`.
 - **Discovery metadata:** a client fetching discovery can inspect the optional
-  `get` field; absent `get` means `"never"`. The package client's direct calls
-  do not derive their GET mode from discovery metadata. Clients **MAY** always
-  choose `POST` instead of GET even when the advertised mode allows GET.
-- **Direct-call mode:** direct callers configure the GET mode out of band (the
-  npm package exposes client option `get?: TGPGetMode`, default `"never"`).
-  `execQuery()` uses only this configured option and never fetches discovery.
-  Direct callers choose `"emptyOnly"` or `"urlEncoded"` explicitly to use GET.
+  `get` field; absent `get` means `"never"`. The package client's direct
+  functions do not derive their GET mode from discovery metadata. Clients
+  **MAY** always choose `POST` instead of GET even when the advertised mode
+  allows GET.
+- **Direct-call mode:** direct callers configure the GET mode out of band via
+  the npm package's `TGPExecOptions.getMode?: TGPGetMode` option (default
+  `"never"`). The discovery document field is named `get`; the client execution
+  option is named `getMode`. `execQuery(baseUrl, path, args?, options?)` uses
+  only the passed `getMode` option and never fetches discovery. Direct callers
+  choose `"emptyOnly"` or `"urlEncoded"` explicitly to use GET.
 - **Validation:** when `get` is fetched in discovery and is present, it **MUST**
   be exactly one of the three strings; otherwise the client **MUST** reject
   discovery with
@@ -339,10 +342,10 @@ always use `POST` per core.
 
 Active GET mode selection:
 
-- Direct calls use the configured mode out of band (the npm package exposes
-  client option `get?: TGPGetMode`, default `"never"`). The package client's
-  `execQuery()` uses only this configured option and never fetches discovery or
-  uses discovery metadata.
+- Direct calls use the configured mode out of band via
+  `TGPExecOptions.getMode?: TGPGetMode` (default `"never"`). The package
+  client's `execQuery(baseUrl, path, args?, options?)` uses only the passed
+  `getMode` option and never fetches discovery or uses discovery metadata.
 
 GET/POST selection algorithm for **query** endpoints:
 
@@ -506,10 +509,11 @@ A client implementing this extension (in addition to core conformance):
   Absent `get` is valid and defaults to `"never"`. Validation order is
   `protocolVersion`, then `codec` when present, then `get` when present, then
   `api`.
-- **MUST** support direct-call configuration via `get?: TGPGetMode` (default
-  `"never"`). The package client's `execQuery()` uses only this configured
-  option, never fetches discovery, and never changes its GET mode from discovery
-  metadata. Clients **MAY** always choose `POST` instead of `GET`.
+- **MUST** support direct-call configuration via `TGPExecOptions.getMode?:
+  TGPGetMode` (default `"never"`). The package client's `execQuery` uses only
+  the passed `getMode` option, never fetches discovery, and never changes its
+  GET mode from discovery metadata. Clients **MAY** always choose `POST`
+  instead of `GET`.
 - **MUST** use GET only for `query` endpoints; mutations and streams remain
   `POST`; stream requests still send `Accept: text/event-stream`.
 - **MUST** in `never`/absent mode use POST only; in `emptyOnly` mode use GET only
