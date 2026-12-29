@@ -12,15 +12,15 @@ export default defineConfig({
       },
       {
         find: "typed-graph-protocol/client",
-        replacement: resolve(root, "src/client.ts"),
+        replacement: resolve(root, "src/client/index.ts"),
       },
       {
         find: "typed-graph-protocol/codec/web",
-        replacement: resolve(root, "src/codec/web.ts"),
+        replacement: resolve(root, "src/codec/web/index.ts"),
       },
       {
         find: "typed-graph-protocol/url",
-        replacement: resolve(root, "src/url.ts"),
+        replacement: resolve(root, "src/url/index.ts"),
       },
       {
         find: /^typed-graph-protocol$/,
@@ -66,9 +66,9 @@ export default defineConfig({
     entry: {
       index: "src/index.ts",
       discovery: "src/discovery.ts",
-      client: "src/client.ts",
-      "codec/web": "src/codec/web.ts",
-      url: "src/url.ts",
+      client: "src/client/index.ts",
+      "codec/web": "src/codec/web/index.ts",
+      url: "src/url/index.ts",
     },
     format: ["esm"],
     dts: true,
