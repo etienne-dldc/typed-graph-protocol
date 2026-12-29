@@ -91,15 +91,6 @@ surrounding normative text says so. All other requirements use normative
 language. Reference defaults specific to codecs and URL encoding are documented
 in their companion specifications.
 
-**Draft layering vs current reference implementation:** some draft core rules
-are target protocol behavior layered beyond current `@dldc/ts-api`: optional
-discovery `codec` with a plain-JSON POST-only base, the wire
-`ApiEndpoint.type` field, and type-based transport error messages. The current
-reference implementation always advertises and requires `codec`, derives
-endpoint operation behavior from its implementation-specific schema model, and
-uses legacy schema-model error wording; see [Appendix A](#appendix-a-reference-implementation-note)
-and the companion reference notes.
-
 ## 2. Protocol overview
 
 A TGP v1 interaction has five stages:
@@ -248,11 +239,6 @@ Rules and notes:
   conforming v1 endpoint **MUST** use one of those three values; missing or
   other `type` values are invalid/non-conforming (§4.3). The `returns` type is
   always a plain declared `ApiType` with no wrapper.
-- **Draft target vs current reference schema model:** the wire `type` field and
-  its validation rules above are target TGP v1 protocol shape. The current
-  `@dldc/ts-api` API tree predates this field and has no `ApiEndpoint.type`
-  member; it derives endpoint operation behavior from its implementation-specific
-  schema response model (see §4.1 and [Appendix A](#appendix-a-reference-implementation-note)).
 - `ApiTypeDeclaration.parameters` names are local to the declaration. When a
   declaration is referenced, the concrete arguments appear positionally in
   `ApiType` `ref.params` (or `builtin.params`). The reference implementation
@@ -390,13 +376,6 @@ Rules:
   language or parser is outside the scope of this protocol; only the wire
   `ApiEndpoint.type` field and its allowed values are specified.
 
-**Draft target vs current reference implementation:** the wire
-`ApiEndpoint.type` field and type-based validation are target TGP v1 behavior.
-Current `@dldc/ts-api` predates them: its `ApiEndpoint` has no `type` field, and
-its server and client derive endpoint operation behavior from the
-implementation-specific schema response model rather than from this wire field
-(see [Appendix A](#appendix-a-reference-implementation-note)).
-
 ### 4.2 Base transport rules by type
 
 For an endpoint with a valid `type` value, a core server **MUST** apply the
@@ -422,12 +401,7 @@ Protocol error conditions, type-based message wording and check order
 | `stream` | method is not `POST` | `405` | `Stream endpoints only accept POST requests` |
 | `stream` | `Accept` does not include `text/event-stream` | `406` | `Stream endpoints must be called with Accept: text/event-stream` |
 
-The message column specifies protocol wording. The current reference
-implementation follows the same status codes and check order for recognized
-endpoints and the same mutation/stream conditions, but it already accepts both
-`GET` and `POST` for query endpoints, emits legacy schema-model wording for
-these errors, and derives endpoint operation behavior from its
-implementation-specific schema model rather than from `ApiEndpoint.type`.
+The message column specifies protocol wording for these error conditions.
 
 When the URL encoding extension is implemented for query endpoints, query
 method validation accepts `GET` or `POST` and uses the corresponding
@@ -437,9 +411,7 @@ GET/POST wording defined in the
 The protocol check order is as listed: for query endpoints streaming is checked
 before method; for mutation and stream endpoints method is checked before
 streaming. Endpoint-type validation runs before argument parsing, body-size/
-URL-size checks and endpoint execution. The current reference implementation
-follows this check order for endpoints whose schema-derived response model it
-recognizes; it does not validate `ApiEndpoint.type`. For endpoint `405` responses the
+URL-size checks and endpoint execution. For endpoint `405` responses the
 reference implementation does not set an `Allow` header (unlike discovery `405`,
 which does; §5.1).
 
@@ -539,12 +511,6 @@ optional `codec` field (`"web"` or `"json"`); when present, discovery is
 uses the plain-JSON base. A core client **MUST NOT** require `codec` in
 discovery.
 
-**Draft layering vs reference implementation:** optional `codec` and the
-two-field core discovery are draft protocol-layering capabilities, not current
-`@dldc/ts-api` behavior. The current reference implementation always advertises
-`codec` (default `"web"`) and its client requires a valid `codec` field; see
-§5.3 and [Appendix A](#appendix-a-reference-implementation-note).
-
 **Forward compatibility for clients:** a client **MUST** accept additional
 unknown top-level fields in a valid v1 discovery document and ignore fields it
 does not understand for core behaviour (the reference client preserves them on
@@ -567,22 +533,16 @@ it before issuing endpoint calls. Reference client transport behaviour:
 - Malformed JSON is rejected as an invalid discovery document (reference
   message: `Invalid standard discovery document: malformed JSON`).
 - Core field validation order and reference messages (a codec-aware client
-  inserts `codec` validation before `api`):
+  validates `codec` between `protocolVersion` and `api`):
   1. non-object document → `Invalid standard discovery document`
   2. missing `protocolVersion` → `Invalid standard discovery document: missing protocolVersion`
   3. `protocolVersion` not a number → `Invalid standard discovery document: protocolVersion must be a number`
   4. `protocolVersion !== 1` → `Unsupported standard protocol version <n> (expected 1)`
   5. `api` missing or not an object with array `entries` and `types` → `Invalid standard discovery document: missing api tree`
-- **Draft protocol behavior:** a core protocol client treats an absent `codec`
-  as valid and uses plain-JSON base behaviour; a client implementing the
+- A core protocol client treats an absent `codec` as valid and uses plain-JSON
+  base behaviour; a client implementing the
   [Codec specification](codecs.md#22-discovery-validation-and-codec-selection)
-  validates `codec` when present and rejects invalid values. Accepting an absent
-  `codec` is draft protocol-layering behavior, **not** current reference
-  behavior: the current `@dldc/ts-api` client always requires a valid `codec`
-  field (non-empty string in the closed enum), validates it after
-  `protocolVersion` and before `api`, and rejects an absent `codec` with
-  `Invalid standard discovery document: codec must be a non-empty string`
-  (messages in [codecs.md](codecs.md#22-discovery-validation-and-codec-selection)).
+  validates `codec` when present and rejects invalid values.
 - The reference client validates only top-level fields and the array members of
   `api`; it does not deeply validate every node/type inside `api` before use. A
   client consuming untrusted discovery **SHOULD** perform deeper structural
@@ -596,8 +556,8 @@ it before issuing endpoint calls. Reference client transport behaviour:
 - Servers **SHOULD** return the same valid v1 document for repeated discovery
   requests until the API or companion-spec configuration changes. The reference
   implementation generates the API tree once per engine and caches discovery
-  in memory per engine and per codec identity (its discovery always advertises
-  a codec). It emits no `Cache-Control`, `ETag` or `Last-Modified` header, so
+  in memory per engine and per codec identity. It emits no `Cache-Control`,
+  `ETag` or `Last-Modified` header, so
   HTTP-layer caching is left to deployment configuration.
 - Clients **MAY** cache the discovery document and **SHOULD** provide a way to
   refresh it when the server's API or companion-spec configuration may have
@@ -820,11 +780,7 @@ predicting which status wins when multiple problems exist):
      validation) map to `400`, all other execution/output-validation/encode
      errors map to `500`.
 
-The current reference web/standard handler follows this ordering, but it always
-selects a codec (there is no plain-JSON codec-less base mode), already supports
-GET query decoding for query endpoints, and derives endpoint operation behavior
-from its implementation-specific schema model rather than the draft
-`ApiEndpoint.type` field.
+The reference web/standard handler follows this ordering.
 
 ### 6.6 Status codes
 
@@ -836,7 +792,7 @@ from its implementation-specific schema model rather than the draft
 | `400` | endpoint | Invalid entry or argument validation failure (client-caused engine error) | Payload `{ message, code? }`; reference validation message like `Invalid arguments passed to root.Graph.aQuery` |
 | `405` | endpoint | Disallowed HTTP method for endpoint type | JSON error payload; reference does not add `Allow` |
 | `405` | discovery | Non-`GET` on discovery URL | Plain JSON `{ "message": "Standard discovery endpoint only accepts GET requests" }` + `Allow: GET`; not codec-encoded |
-| `406` | endpoint | Query or mutation endpoint called with streaming `Accept`, or stream endpoint called without it | JSON error payload (protocol messages in §4.2; current reference uses older schema-model wording) |
+| `406` | endpoint | Query or mutation endpoint called with streaming `Accept`, or stream endpoint called without it | JSON error payload (protocol messages in §4.2) |
 | `413` | endpoint | POST body exceeds server `maxBodyBytes` | `message: "Request body exceeds the maximum size of <N> bytes"`, `code: "PayloadTooLarge"`; returned as JSON even for streams |
 | `500` | endpoint (non-streaming) or SSE error event | Resolver exception, invalid resolved output, or serialization/encode failure | JSON error payload / SSE `error` event; code is included if the error carries a `code` |
 
@@ -950,9 +906,7 @@ type argument has `params: [{ "kind": "ref", "name": "Todo", "params": [] }]`).
 
 ### 7.2 Standard builtins
 
-TGP v1 defines these twelve standard schema builtin names. (The current
-reference standard preset also contains its own implementation-specific schema
-entries outside this v1 standard builtin set.)
+TGP v1 defines these twelve standard schema builtin names:
 
 | Builtin name | Role / schema meaning | Base plain-JSON representation |
 | --- | --- | --- |
@@ -1040,10 +994,9 @@ extend the wire protocol or define a serialization:
   version rather than repeated. The codec extension adds only the `codec` field
   when used ([Codec specification](codecs.md#2-discovery-and-codec-selection)).
 - Server caching is optional; reference behavior is in-memory per engine and
-  codec identity (the reference always advertises codec) with no explicit HTTP
-  cache headers (§5.4). Client caching is optional; clients **SHOULD** support
-  refresh and **MUST NOT** assume the codec or API cannot change after a
-  refresh.
+  codec identity with no explicit HTTP cache headers (§5.4). Client caching is
+  optional; clients **SHOULD** support refresh and **MUST NOT** assume the codec
+  or API cannot change after a refresh.
 
 ### 8.3 Server conformance checklist
 
@@ -1093,11 +1046,10 @@ A conforming TGP v1 core server:
 A conforming TGP v1 core client:
 
 - **MUST** fetch discovery with `GET` at the base URL (no endpoint path),
-  validate the document structure, and reject non-1 `protocolVersion`. Under
-  this draft protocol, absence of `codec` is valid and selects plain-JSON base
-  behaviour; if the client implements the codec extension, it validates and
-  uses `codec` as specified in the [Codec specification](codecs.md). (The
-  current reference client always requires `codec`; see §5.3.)
+  validate the document structure, and reject non-1 `protocolVersion`. Absence
+  of `codec` is valid and selects plain-JSON base behaviour; if the client
+  implements the codec extension, it validates and uses `codec` as specified in
+  the [Codec specification](codecs.md).
 - **MUST** read each endpoint's type from its `type` field
   (`"query"`/`"mutation"`/`"stream"`) in discovery/schema, **MUST NOT** infer it
   from `returns` or builtin names, and **MUST** use base transport: query POST;
@@ -1214,33 +1166,20 @@ standard preset:
 | Protocol concept | Reference implementation location/behavior |
 | --- | --- |
 | API tree types/extraction | `src/core/shared/api.ts`, `src/core/server/extract.ts` (`extractApi`) |
-| Endpoint type and node kind enforcement | Draft target is the wire `ApiEndpoint.type` field. Current reference: `src/core/shared/api.ts` (`ApiEndpoint` has `kind: "endpoint"` and no `type` field); endpoint operation behavior is derived from the implementation-specific schema response structure (`src/core/server/graph.ts` `getEndpointResponseStructure`, `src/transports/web/types.ts` `webKindFromStructure`, `src/standard/client.ts` `apiEndpointKinds`) and enforced in `src/transports/web/server.ts` and `src/transports/web/client.ts` |
+| Endpoint type and transport enforcement | Endpoint types and transport rules are defined in §4; reference transport behavior is in `src/transports/web/server.ts`, `src/transports/web/client.ts` and `src/transports/web/types.ts` |
 | Standard discovery | `src/standard/server.ts` (`handleStandard`, `createStandardDiscovery`), `src/standard/types.ts`, `src/standard/client.ts` (`fetchDiscovery`, `createStandardClient`) |
 | Web transport server/client base HTTP/SSE | `src/transports/web/server.ts`, `src/transports/web/client.ts`, `src/transports/web/helpers/path.ts` (GET/URL helpers are covered in the [URL encoding specification](url-encoding.md#appendix-a-url-encoding-reference-implementation-note)) |
 | Shared transport errors/HTTP/SSE | `src/transports/core/errors.ts`, `src/transports/core/http.ts`, `src/transports/core/sse.ts`, `src/transports/core/client.ts` |
 | Standard builtins schema definitions | `src/transports/web/builtins.ts` (`webBuiltins`, aliased as `standardBuiltins` in `src/standard/codecs.ts`), `src/core/server/builtins.ts`; codec wire representations are covered in the [Codec specification](codecs.md#appendix-a-codec-reference-implementation-note) |
 | Limits/defaults | `src/transports/web/constants.ts` (base server body limit; GET URL and codec limits are covered in the companion reference notes) |
 
-**Draft layering vs current reference implementation:** the current
-`@dldc/ts-api` standard preset always advertises a `codec` (default `"web"`) in
-`handleStandard`/`createStandardDiscovery`, and its client
-`fetchDiscovery`/`parseDiscovery` requires a valid `codec` and rejects an absent
-one. Accepting an absent `codec` for a plain-JSON base is draft protocol-layering
-behavior, not current reference behavior (§5.3). Likewise, the wire
-`ApiEndpoint.type` field, the plain-JSON POST-only base mode, and the type-based
-§4.2 error messages are target draft behavior; current `ts-api` has no
-`ApiEndpoint.type` field, always uses a codec, already supports GET query calls,
-derives endpoint operation behavior from its implementation-specific schema
-response model, and uses older schema-model transport error wording.
-
 Reference-implementation defaults and configurable knobs noted in this core
 document (server body limit 1 MiB; in-memory discovery/API caches; leniency
-toward missing request `Content-Type`; reference discovery/validation messages
-and legacy transport message wording marked as reference) are current `ts-api`
-behavior. Defaults for codecs and URL encoding are documented in `codecs.md`
-and `url-encoding.md`. They are subject to change as the protocol standard
-matures; implementations should rely on the normative requirements and watch
-for protocol-version changes.
+toward missing request `Content-Type`; reference message wording explicitly
+marked as reference) are current `ts-api` behavior. Defaults for codecs and URL
+encoding are documented in `codecs.md` and `url-encoding.md`. They are subject
+to change as the protocol standard matures; implementations should rely on the
+normative requirements and watch for protocol-version changes.
 
 Non-standard ts-api features deliberately **outside** TGP v1: TypeScript schema
 parsing/validation APIs, resolver/context/middleware APIs, custom codec/
