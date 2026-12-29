@@ -245,15 +245,15 @@ this repository with vite-plus (`vp`). Its public subpath exports are:
 | Subpath | Purpose |
 | --- | --- |
 | `.` | Re-exports the complete public API from all subpaths. |
-| `./discovery` | Discovery document and API tree types, `parseDiscovery` and `fetchDiscovery`. |
-| `./client` | `createStandardClient` for direct `query`, `mutation` and `stream` calls plus discovery-driven `exec`, the `codec` option, `TransportError` and client option types. |
+| `./discovery` | Discovery document and API tree types (`TGPDiscovery`, `TGPCodecName`, `TGP_PROTOCOL_VERSION`), `parseDiscovery` and `fetchDiscovery`. |
+| `./client` | `createTGPClient` for direct `query`, `mutation` and `stream` calls plus discovery-driven `exec`, the `codec` option, `TransportError`, and `TGPClient`/`TGPClientOptions` types. |
 | `./codec/web` | The strict `web` codec (`webCodec`, `createWebCodec`, `CodecErreur` and related types). |
 | `./codec/json` | The identity `json` codec (`jsonCodec`). |
 | `./url` | AQF helpers: `stringifyJsonURL`, `parseJsonURL`, endpoint path/URL helpers and limits. |
 
 ```ts
-import type { TStandardDiscovery } from "typed-graph-protocol";
-import { createStandardClient } from "typed-graph-protocol/client";
+import type { TGPDiscovery } from "typed-graph-protocol";
+import { createTGPClient } from "typed-graph-protocol/client";
 import { parseDiscovery } from "typed-graph-protocol/discovery";
 import { webCodec } from "typed-graph-protocol/codec/web";
 import { jsonCodec } from "typed-graph-protocol/codec/json";
@@ -262,8 +262,8 @@ import { parseJsonURL, stringifyJsonURL } from "typed-graph-protocol/url";
 // Discovery-driven client: exec(...) fetches discovery lazily, reads the
 // endpoint type from ApiEndpoint.type and dispatches the call. When discovery
 // has no codec field, the plain-JSON base (the json identity codec) applies.
-const client = createStandardClient("https://api.example.com/api");
-const discovery: TStandardDiscovery = await client.getDiscovery();
+const client = createTGPClient("https://api.example.com/api");
+const discovery: TGPDiscovery = await client.getDiscovery();
 const baseDocument = parseDiscovery({ protocolVersion: 1, api: discovery.api });
 if (baseDocument.codec === undefined) {
   // Plain-JSON base mode; no codec extension is advertised.
@@ -277,7 +277,7 @@ const todos = await client.exec<Array<{ id: string; title: string }>>(
 // resolve to decoded results; stream() returns an AsyncIterable<T>.
 // Set codec explicitly for a non-plain-JSON server; without it, direct calls
 // use cached discovery metadata when available, otherwise the plain-JSON base.
-const direct = createStandardClient("https://api.example.com/api", {
+const direct = createTGPClient("https://api.example.com/api", {
   codec: "web",
 });
 const directTodos = await direct.query<Array<{ id: string; title: string }>>(
@@ -307,7 +307,7 @@ if (query !== undefined) {
 ```
 
 Pass `{ urlEncoding: false }` — for example
-`createStandardClient(baseUrl, { urlEncoding: false })` — to force query endpoints
+`createTGPClient(baseUrl, { urlEncoding: false })` — to force query endpoints
 to POST directly for the plain-JSON core base; the default keeps AQF GET with
 round-trip self-check and POST fallback. `exec(...)` is discovery-driven and
 refetches discovery when an endpoint response is `4xx`; discovery may be cached

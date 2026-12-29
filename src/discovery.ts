@@ -1,8 +1,8 @@
 import { checkResponse } from "./internal/transport-errors.ts";
 
-export const STANDARD_PROTOCOL_VERSION = 1;
+export const TGP_PROTOCOL_VERSION = 1;
 
-export type TStandardCodecName = "web" | "json";
+export type TGPCodecName = "web" | "json";
 
 export type ApiPrimitiveTypeName = "string" | "number" | "boolean";
 
@@ -122,33 +122,33 @@ export interface DiscoveryV1 {
    * Optional codec advertisement from the codec extension. When absent, the
    * base protocol uses plain JSON (the `"json"` identity codec).
    */
-  codec?: TStandardCodecName;
+  codec?: TGPCodecName;
 }
 
-export type TStandardDiscovery = DiscoveryV1;
+export type TGPDiscovery = DiscoveryV1;
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
-export function parseDiscovery(value: unknown): TStandardDiscovery {
+export function parseDiscovery(value: unknown): TGPDiscovery {
   if (!isRecord(value)) {
-    throw new Error("Invalid standard discovery document");
+    throw new Error("Invalid TGP discovery document");
   }
   if (!("protocolVersion" in value)) {
-    throw new Error("Invalid standard discovery document: missing protocolVersion");
+    throw new Error("Invalid TGP discovery document: missing protocolVersion");
   }
   if (typeof value.protocolVersion !== "number") {
-    throw new Error("Invalid standard discovery document: protocolVersion must be a number");
+    throw new Error("Invalid TGP discovery document: protocolVersion must be a number");
   }
-  if (value.protocolVersion !== STANDARD_PROTOCOL_VERSION) {
+  if (value.protocolVersion !== TGP_PROTOCOL_VERSION) {
     throw new Error(
-      `Unsupported standard protocol version ${value.protocolVersion} (expected ${STANDARD_PROTOCOL_VERSION})`,
+      `Unsupported TGP protocol version ${value.protocolVersion} (expected ${TGP_PROTOCOL_VERSION})`,
     );
   }
   if ("codec" in value) {
     if (typeof value.codec !== "string" || value.codec.trim().length === 0) {
-      throw new Error("Invalid standard discovery document: codec must be a non-empty string");
+      throw new Error("Invalid TGP discovery document: codec must be a non-empty string");
     }
     if (value.codec !== "web" && value.codec !== "json") {
       throw new Error(`Unsupported codec "${value.codec}" (expected "web" or "json")`);
@@ -159,19 +159,16 @@ export function parseDiscovery(value: unknown): TStandardDiscovery {
     !Array.isArray(value.api.entries) ||
     !Array.isArray(value.api.types)
   ) {
-    throw new Error("Invalid standard discovery document: missing api tree");
+    throw new Error("Invalid TGP discovery document: missing api tree");
   }
   return {
     ...value,
-    protocolVersion: STANDARD_PROTOCOL_VERSION,
+    protocolVersion: TGP_PROTOCOL_VERSION,
     api: value.api as unknown as ApiTree,
-  } as TStandardDiscovery;
+  } as TGPDiscovery;
 }
 
-export async function fetchDiscovery(
-  baseUrl: string,
-  init?: RequestInit,
-): Promise<TStandardDiscovery> {
+export async function fetchDiscovery(baseUrl: string, init?: RequestInit): Promise<TGPDiscovery> {
   const headers = new Headers(init?.headers);
   if (!headers.has("Accept")) {
     headers.set("Accept", "application/json");
@@ -186,7 +183,7 @@ export async function fetchDiscovery(
   try {
     value = await response.json();
   } catch (cause) {
-    throw new Error("Invalid standard discovery document: malformed JSON", { cause });
+    throw new Error("Invalid TGP discovery document: malformed JSON", { cause });
   }
   return parseDiscovery(value);
 }

@@ -251,7 +251,7 @@ function createTemporalTag(injectedTemporal?: TTemporalNamespace): TWebTag {
   };
 }
 
-function createStandardTags(temporal?: TTemporalNamespace): readonly TWebTag[] {
+function createWebTags(temporal?: TTemporalNamespace): readonly TWebTag[] {
   const dateTag: TWebTag = {
     name: "date",
     check: (value) => value instanceof Date,
@@ -520,7 +520,7 @@ interface TSanitizeNode {
 
 function createWebCodecInternal(options: TWebCodecOptions): TWebCodec {
   const limits: TGuardLimits = resolveGuardLimits(options);
-  const tags = createStandardTags(options.temporal);
+  const tags = createWebTags(options.temporal);
   const restoreCtx: TRestoreContext = { temporal: options.temporal };
 
   const findTag = (name: string): TWebTag | undefined => tags.find((tag) => tag.name === name);

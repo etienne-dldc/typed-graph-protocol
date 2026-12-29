@@ -472,7 +472,7 @@ recognized at the normalized prefix itself, with or without a trailing slash:
   body is:
 
   ```json
-  { "message": "Standard discovery endpoint only accepts GET requests" }
+  { "message": "TGP discovery endpoint only accepts GET requests" }
   ```
 
   This `405` is plain JSON independent of any endpoint codec and is not
@@ -557,14 +557,14 @@ transport behaviour:
   `NOT_FOUND`; non-JSON/non-message bodies fall back to
   `HTTP error! status: <status>`.
 - Malformed JSON is rejected as an invalid discovery document (reference
-  message: `Invalid standard discovery document: malformed JSON`).
+  message: `Invalid TGP discovery document: malformed JSON`).
 - Field validation order and reference messages (a codec-aware client validates
   `codec` between `protocolVersion` and `api`):
-  1. non-object document → `Invalid standard discovery document`
-  2. missing `protocolVersion` → `Invalid standard discovery document: missing protocolVersion`
-  3. `protocolVersion` not a number → `Invalid standard discovery document: protocolVersion must be a number`
-  4. `protocolVersion !== 1` → `Unsupported standard protocol version <n> (expected 1)`
-  5. `api` missing or not an object with array `entries` and `types` → `Invalid standard discovery document: missing api tree`
+  1. non-object document → `Invalid TGP discovery document`
+  2. missing `protocolVersion` → `Invalid TGP discovery document: missing protocolVersion`
+  3. `protocolVersion` not a number → `Invalid TGP discovery document: protocolVersion must be a number`
+  4. `protocolVersion !== 1` → `Unsupported TGP protocol version <n> (expected 1)`
+  5. `api` missing or not an object with array `entries` and `types` → `Invalid TGP discovery document: missing api tree`
 - A core protocol client treats an absent `codec` as valid and uses plain-JSON
   base behaviour; a client implementing the
   [Codec specification](codecs.md#22-discovery-validation-and-codec-selection)
@@ -628,7 +628,7 @@ where the segments are the endpoint's `path` array in order (for example
   it or starts with it followed by `/` (normalizing a missing leading slash and
   trailing slashes), strips leading `/` characters from the remaining pathname,
   splits the remainder on `.`, and applies percent-decoding to each segment. An
-  empty remainder yields the empty path `[]` (in standard discovery, the base
+  empty remainder yields the empty path `[]` (in core discovery, the base
   URL itself is discovery, not an endpoint).
 - Namespace and endpoint names and path segments **MUST NOT** contain `.`; a
   graph with a dot in any name or path segment is invalid and fails at graph
@@ -823,7 +823,7 @@ The reference web/standard handler follows this ordering.
 | `400` | endpoint (non-streaming) or SSE error event | Decoded arguments are not an array | Payload `{ message, code? }`; reference message `Request body must be a JSON array of args`; codec-specific decode errors are defined in the [Codec specification](codecs.md) and surface with `400` or SSE error event |
 | `400` | endpoint | Invalid entry or argument validation failure (client-caused engine error) | Payload `{ message, code? }`; reference validation message like `Invalid arguments passed to root.Graph.aQuery` |
 | `405` | endpoint | Disallowed HTTP method for endpoint type | JSON error payload; reference does not add `Allow` |
-| `405` | discovery | Non-`GET` on discovery URL | Plain JSON `{ "message": "Standard discovery endpoint only accepts GET requests" }` + `Allow: GET`; not codec-encoded |
+| `405` | discovery | Non-`GET` on discovery URL | Plain JSON `{ "message": "TGP discovery endpoint only accepts GET requests" }` + `Allow: GET`; not codec-encoded |
 | `406` | endpoint | Query or mutation endpoint called with streaming `Accept`, or stream endpoint called without it | JSON error payload (protocol messages in §4.2) |
 | `413` | endpoint | POST body exceeds server `maxBodyBytes` | `message: "Request body exceeds the maximum size of <N> bytes"`, `code: "PayloadTooLarge"`; returned as JSON even for streams |
 | `500` | endpoint (non-streaming) or SSE error event | Resolver exception, invalid resolved output, or serialization/encode failure | JSON error payload / SSE `error` event; code is included if the error carries a `code` |

@@ -539,7 +539,7 @@ describe("strict codec rejections", () => {
     assertCodecError(unknownNested, { code: "CustomTypeNotFound", tag: "bogus" });
   });
 
-  test("decode rejects bad payloads for every standard custom type", () => {
+  test("decode rejects bad payloads for every TGP custom type", () => {
     withoutGlobalTemporal(() => {
       const codec = createWebCodec({ temporal: Temporal as any });
       const badPayloads: [string, string, unknown][] = [

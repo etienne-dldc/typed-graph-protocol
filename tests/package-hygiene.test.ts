@@ -6,7 +6,8 @@ import * as root from "typed-graph-protocol";
 import { webCodec, CodecErreur } from "typed-graph-protocol/codec/web";
 import { jsonCodec } from "typed-graph-protocol/codec/json";
 import { parseDiscovery } from "typed-graph-protocol/discovery";
-import { createStandardClient, TransportError } from "typed-graph-protocol/client";
+import * as clientSubpath from "typed-graph-protocol/client";
+import { createTGPClient, TransportError } from "typed-graph-protocol/client";
 import {
   DEFAULT_MAX_URL_LENGTH,
   JSONURL_LIMITS,
@@ -77,13 +78,14 @@ describe("package hygiene", () => {
   });
 
   test("root re-export exposes the full public API without marker builtins", () => {
-    assertEquals(root.STANDARD_PROTOCOL_VERSION, 1);
+    assertEquals(root.TGP_PROTOCOL_VERSION, 1);
     assertEquals(root.webCodec, webCodec);
     assertEquals(root.jsonCodec, jsonCodec);
     assertEquals(root.CodecErreur, CodecErreur);
     assertEquals(root.TransportError, TransportError);
     assertEquals(root.parseDiscovery, parseDiscovery);
-    assertEquals(root.createStandardClient, createStandardClient);
+    assertEquals(root.createTGPClient, createTGPClient);
+    assertEquals(clientSubpath.createTGPClient, createTGPClient);
     assertEquals(root.stringifyJsonURL, stringifyJsonURL);
     assertEquals(root.parseJsonURL, parseJsonURL);
     assertEquals(root.tryBuildGetUrl, tryBuildGetUrl);
@@ -99,6 +101,43 @@ describe("package hygiene", () => {
     assertEquals((root as Record<string, unknown>).MutationResult, undefined);
     assertEquals((root as Record<string, unknown>).StreamResult, undefined);
     assertEquals((root as Record<string, unknown>).webBuiltins, undefined);
+
+    const legacyStandardNames = [
+      "createStandardClient",
+      "StandardClient",
+      "StandardClientOptions",
+      "TStandardClient",
+      "TStandardClientOptions",
+      "TStandardDiscovery",
+      "TStandardCodecName",
+      "STANDARD_PROTOCOL_VERSION",
+    ];
+    for (const name of legacyStandardNames) {
+      assertEquals(
+        (root as Record<string, unknown>)[name],
+        undefined,
+        `unexpected legacy root export ${name}`,
+      );
+      assertEquals(
+        (clientSubpath as Record<string, unknown>)[name],
+        undefined,
+        `unexpected legacy client export ${name}`,
+      );
+    }
+  });
+
+  test("runtime source uses TGP naming without Standard-prefixed identifiers", () => {
+    const files = collectTsFiles(resolve("src"));
+    const forbidden =
+      /\b(?:StandardClient\w*|TStandard\w*|STANDARD_PROTOCOL_VERSION|createStandard\w*|createStandardTags)\b/;
+    const offenders: string[] = [];
+    for (const file of files) {
+      const source = readFileSync(file, "utf8");
+      if (forbidden.test(source)) {
+        offenders.push(file);
+      }
+    }
+    assertEquals(offenders, []);
   });
 
   test("runtime source has no external or node:* imports", () => {

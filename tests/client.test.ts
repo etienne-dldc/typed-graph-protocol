@@ -2,7 +2,7 @@ import { describe, test } from "vite-plus/test";
 import { Temporal } from "temporal-polyfill";
 import fixture from "./fixtures/discovery-v1.json";
 import baseFixture from "./fixtures/discovery-v1-base.json";
-import { createStandardClient, TransportError } from "typed-graph-protocol/client";
+import { createTGPClient, TransportError } from "typed-graph-protocol/client";
 import { CodecErreur, webCodec } from "typed-graph-protocol/codec/web";
 import { jsonCodec } from "typed-graph-protocol/codec/json";
 import { parseJsonURL, stringifyJsonURL } from "typed-graph-protocol/url";
@@ -137,7 +137,7 @@ function isDiscoveryUrl(url: string): boolean {
   return parsed.pathname === "/api" || parsed.pathname === "/api/";
 }
 
-describe("standard client discovery lifecycle", () => {
+describe("TGP client discovery lifecycle", () => {
   test("is synchronous, fetches discovery lazily once through one shared in-flight request", async () => {
     let discoveryRequests = 0;
     await withMockFetch(
@@ -152,7 +152,7 @@ describe("standard client discovery lifecycle", () => {
         return envelopeResponse(`Hello ${args[0]}`);
       },
       async (calls) => {
-        const client = createStandardClient(BASE);
+        const client = createTGPClient(BASE);
         assertEquals((client as unknown as { then?: unknown }).then, undefined);
         assertEquals(calls.length, 0);
         assertEquals(client.baseUrl, BASE);
@@ -191,7 +191,7 @@ describe("standard client discovery lifecycle", () => {
         return envelopeResponse("ok");
       },
       async () => {
-        const client = createStandardClient(BASE);
+        const client = createTGPClient(BASE);
         const error = await assertRejects<TransportError>(
           () => client.getDiscovery(),
           TransportError,
@@ -220,7 +220,7 @@ describe("standard client discovery lifecycle", () => {
         return phase === "initial" ? jsonResponse("json-ok") : envelopeResponse("web-ok");
       },
       async (calls) => {
-        const client = createStandardClient(BASE);
+        const client = createTGPClient(BASE);
         const initial = await client.getDiscovery();
         assertEquals(initial.codec, "json");
         assertEquals(discoveryRequests, 1);
@@ -266,7 +266,7 @@ describe("standard client discovery lifecycle", () => {
         return envelopeResponse("ok");
       },
       async () => {
-        const client = createStandardClient(BASE);
+        const client = createTGPClient(BASE);
         await client.getDiscovery();
         assertEquals(discoveryRequests, 1);
         failNext = true;
@@ -304,7 +304,7 @@ describe("client query and mutation transport", () => {
         return new Response("not found", { status: 404 });
       },
       async (calls) => {
-        const client = createStandardClient(BASE);
+        const client = createTGPClient(BASE);
         const discovery = await client.getDiscovery();
         assertEquals(discovery.codec, undefined);
         assertEquals(Object.hasOwn(discovery, "codec"), false);
@@ -338,7 +338,7 @@ describe("client query and mutation transport", () => {
         return jsonResponse({ greeting: "Hi Ada" });
       },
       async (calls) => {
-        const client = createStandardClient(BASE, { urlEncoding: false });
+        const client = createTGPClient(BASE, { urlEncoding: false });
         assertEquals(await client.exec(["Graph", "hello"], args), { greeting: "Hi Ada" });
 
         assertEquals(calls.length, 2);
@@ -370,7 +370,7 @@ describe("client query and mutation transport", () => {
       },
       async (calls) => {
         const controller = new AbortController();
-        const client = createStandardClient(BASE);
+        const client = createTGPClient(BASE);
         const result = await client.exec<any>(["Graph", "hello"], args, {
           headers: { Authorization: "Bearer secret" },
           signal: controller.signal,
@@ -403,7 +403,7 @@ describe("client query and mutation transport", () => {
         return envelopeResponse(true);
       },
       async (calls) => {
-        const client = createStandardClient(BASE);
+        const client = createTGPClient(BASE);
         const result = await client.exec<boolean>(["Graph", "hello"], ["keep"]);
         assertEquals(result, true);
         const endpointCall = calls[calls.length - 1];
@@ -425,7 +425,7 @@ describe("client query and mutation transport", () => {
         return envelopeResponse("ok");
       },
       async (calls) => {
-        const client = createStandardClient(BASE);
+        const client = createTGPClient(BASE);
         assertEquals(await client.exec<string>(["Graph", "hello"], args), "ok");
         const endpointCall = calls[calls.length - 1];
         assertEquals(endpointCall.method, "POST");
@@ -448,7 +448,7 @@ describe("client query and mutation transport", () => {
           return jsonResponse("ok");
         },
         async (calls) => {
-          const client = createStandardClient(BASE);
+          const client = createTGPClient(BASE);
           assertEquals(await client.exec<string>(["Graph", "hello"], args), "ok");
           const endpointCall = calls[calls.length - 1];
           assertEquals(endpointCall.method, "POST");
@@ -468,7 +468,7 @@ describe("client query and mutation transport", () => {
         return envelopeResponse("never");
       },
       async () => {
-        const client = createStandardClient(BASE);
+        const client = createTGPClient(BASE);
         await assertRejects(() => client.exec(["Graph", "ticks"]), Error, "is a stream");
         await assertRejects(() => client.exec(["Graph", "missing"]), Error, "Unknown endpoint");
       },
@@ -482,7 +482,7 @@ describe("client query and mutation transport", () => {
           return envelopeResponse("never");
         },
         async () => {
-          const client = createStandardClient(BASE);
+          const client = createTGPClient(BASE);
           const error = await assertRejects(
             () => client.exec(["Graph", "hello"], ["x"]),
             Error,
@@ -503,15 +503,15 @@ describe("client query and mutation transport", () => {
         return envelopeResponse(deepResult);
       },
       async () => {
-        const shallow = createStandardClient(BASE, { maxDepth: 2 });
+        const shallow = createTGPClient(BASE, { maxDepth: 2 });
         const depthError = await assertRejects(() => shallow.exec(["Graph", "hello"], ["x"]));
         assertEquals(CodecErreur.get(depthError)?.code, "MaxDepthExceeded");
 
-        const fewNodes = createStandardClient(BASE, { maxNodes: 1 });
+        const fewNodes = createTGPClient(BASE, { maxNodes: 1 });
         const nodesError = await assertRejects(() => fewNodes.exec(["Graph", "hello"], ["x"]));
         assertEquals(CodecErreur.get(nodesError)?.code, "MaxNodesExceeded");
 
-        const normal = createStandardClient(BASE);
+        const normal = createTGPClient(BASE);
         assertEquals(await normal.exec(["Graph", "hello"], ["x"]), deepResult);
       },
     );
@@ -525,12 +525,12 @@ describe("client query and mutation transport", () => {
       },
       async () => {
         await withoutGlobalTemporal(async () => {
-          const injected = createStandardClient(BASE, { temporal: Temporal as any });
+          const injected = createTGPClient(BASE, { temporal: Temporal as any });
           const decoded = await injected.exec<Temporal.PlainDate>(["Graph", "hello"], ["x"]);
           assertEquals(decoded instanceof Temporal.PlainDate, true);
           assertEquals(decoded.toString(), "2024-01-15");
 
-          const missing = createStandardClient(BASE);
+          const missing = createTGPClient(BASE);
           const error = await assertRejects(() => missing.exec(["Graph", "hello"], ["x"]));
           assertEquals(CodecErreur.get(error)?.code, "TemporalUnavailable");
         });
@@ -544,7 +544,7 @@ describe("client query and mutation transport", () => {
         return jsonResponse(deepResult);
       },
       async () => {
-        const permissive = createStandardClient(BASE, { maxDepth: 1, maxNodes: 1 });
+        const permissive = createTGPClient(BASE, { maxDepth: 1, maxNodes: 1 });
         assertEquals(await permissive.exec(["Graph", "hello"], ["x"]), deepResult);
       },
     );
@@ -601,7 +601,7 @@ describe("client query and mutation transport", () => {
           return testCase.response();
         },
         async () => {
-          const client = createStandardClient(BASE);
+          const client = createTGPClient(BASE);
           const error = await assertRejects<TransportError>(
             () => client.exec(["Graph", "hello"], ["x"]),
             TransportError,
@@ -635,7 +635,7 @@ describe("client direct calls without discovery", () => {
         throw new Error(`unexpected request ${req.url}`);
       },
       async (calls) => {
-        const client = createStandardClient(BASE);
+        const client = createTGPClient(BASE);
         assertEquals(await client.query(["Graph", "hello"], args), { greeting: "Hi Ada" });
         assertEquals(await client.mutation(["Graph", "setName"], args), true);
         assertEquals(calls.length, 2);
@@ -662,7 +662,7 @@ describe("client direct calls without discovery", () => {
         return jsonResponse({ ok: true });
       },
       async (calls) => {
-        const client = createStandardClient(BASE, { urlEncoding: false });
+        const client = createTGPClient(BASE, { urlEncoding: false });
         assertEquals(await client.query(["Graph", "hello"], args), { ok: true });
         assertEquals(calls.length, 1);
         assertEquals(calls[0].method, "POST");
@@ -692,7 +692,7 @@ describe("client direct calls without discovery", () => {
         throw new Error(`unexpected request ${req.url}`);
       },
       async (calls) => {
-        const client = createStandardClient(BASE, { codec: "web" });
+        const client = createTGPClient(BASE, { codec: "web" });
         const queryResult = await client.query<Date>(["Graph", "hello"], args);
         assertEquals(queryResult instanceof Date, true);
         assertEquals(queryResult.toISOString(), date.toISOString());
@@ -733,11 +733,11 @@ describe("client direct calls without discovery", () => {
         return envelopeResponse(deepResult);
       },
       async (calls) => {
-        const shallow = createStandardClient(BASE, { codec: "web", maxDepth: 2 });
+        const shallow = createTGPClient(BASE, { codec: "web", maxDepth: 2 });
         const depthError = await assertRejects(() => shallow.query(["Graph", "hello"], ["x"]));
         assertEquals(CodecErreur.get(depthError)?.code, "MaxDepthExceeded");
 
-        const fewNodes = createStandardClient(BASE, { codec: "web", maxNodes: 1 });
+        const fewNodes = createTGPClient(BASE, { codec: "web", maxNodes: 1 });
         const nodesError = await assertRejects(() => fewNodes.query(["Graph", "hello"], ["x"]));
         assertEquals(CodecErreur.get(nodesError)?.code, "MaxNodesExceeded");
 
@@ -757,7 +757,7 @@ describe("client direct calls without discovery", () => {
       },
       async () => {
         await withoutGlobalTemporal(async () => {
-          const injected = createStandardClient(BASE, {
+          const injected = createTGPClient(BASE, {
             codec: "web",
             temporal: Temporal as any,
           });
@@ -788,7 +788,7 @@ describe("client direct calls without discovery", () => {
         throw new Error(`unexpected request ${req.url}`);
       },
       async (calls) => {
-        const client = createStandardClient(BASE);
+        const client = createTGPClient(BASE);
         await client.getDiscovery();
         assertEquals(discoveryRequests, 1);
 
@@ -823,7 +823,7 @@ describe("client direct calls without discovery", () => {
         return jsonResponse("plain-json");
       },
       async (calls) => {
-        const client = createStandardClient(BASE, { codec: "json" });
+        const client = createTGPClient(BASE, { codec: "json" });
         await client.getDiscovery();
         assertEquals(discoveryRequests, 1);
 
@@ -859,7 +859,7 @@ describe("client discovery refetch after 4xx", () => {
         return envelopeResponse("updated-result");
       },
       async (calls) => {
-        const client = createStandardClient(BASE);
+        const client = createTGPClient(BASE);
         const error = await assertRejects<TransportError>(
           () => client.exec(["Graph", "hello"], ["x"]),
           TransportError,
@@ -894,7 +894,7 @@ describe("client discovery refetch after 4xx", () => {
       firstStatus: number;
       firstMessage: string;
       loadFirst: boolean;
-      invoke: (client: ReturnType<typeof createStandardClient>) => Promise<unknown>;
+      invoke: (client: ReturnType<typeof createTGPClient>) => Promise<unknown>;
     }[] = [
       {
         label: "query",
@@ -936,7 +936,7 @@ describe("client discovery refetch after 4xx", () => {
           return jsonResponse({ message: scenario.firstMessage }, scenario.firstStatus);
         },
         async (calls) => {
-          const client = createStandardClient(BASE);
+          const client = createTGPClient(BASE);
           if (scenario.loadFirst) {
             await client.getDiscovery();
             assertEquals(discoveryRequests, 1, scenario.label);
@@ -980,7 +980,7 @@ describe("client discovery refetch after 4xx", () => {
         return envelopeResponse("recovered");
       },
       async (calls) => {
-        const client = createStandardClient(BASE);
+        const client = createTGPClient(BASE);
         const error = await assertRejects<TransportError>(
           () => client.exec(["Graph", "hello"], ["x"]),
           TransportError,
@@ -1009,7 +1009,7 @@ describe("client discovery refetch after 4xx", () => {
   test("direct calls without cached discovery do not fetch discovery on 4xx", async () => {
     const scenarios: {
       label: string;
-      invoke: (client: ReturnType<typeof createStandardClient>) => Promise<unknown>;
+      invoke: (client: ReturnType<typeof createTGPClient>) => Promise<unknown>;
     }[] = [
       {
         label: "query",
@@ -1039,7 +1039,7 @@ describe("client discovery refetch after 4xx", () => {
           return jsonResponse({ message: "direct failure" }, 404, "Not Found");
         },
         async () => {
-          const client = createStandardClient(BASE);
+          const client = createTGPClient(BASE);
           const error = await assertRejects<TransportError>(
             () => scenario.invoke(client),
             TransportError,
@@ -1074,7 +1074,7 @@ describe("client streaming transport", () => {
         return sseResponse(bytes, [1, 2, 3, 5, 7, 11, 1]);
       },
       async (calls) => {
-        const client = createStandardClient(BASE, { codec: "web" });
+        const client = createTGPClient(BASE, { codec: "web" });
         const values = await collectStream<any>(client.stream(["Graph", "ticks"], ["ab"]));
         assertEquals(values.length, 4);
         assertEquals(values[0] instanceof Date, true);
@@ -1108,7 +1108,7 @@ describe("client streaming transport", () => {
           return sseResponse(raw);
         },
         async (calls) => {
-          const client = createStandardClient(BASE, { codec: "web" });
+          const client = createTGPClient(BASE, { codec: "web" });
           caught = await assertRejects<TransportError>(
             () => collectStream(client.stream(["Graph", "ticks"])),
             TransportError,
@@ -1152,7 +1152,7 @@ describe("client streaming transport", () => {
         return sseResponse(raw);
       },
       async (calls) => {
-        const client = createStandardClient(BASE, { codec: "web" });
+        const client = createTGPClient(BASE, { codec: "web" });
         const values: number[] = [];
         const error = await assertRejects<TransportError>(async () => {
           for await (const value of client.stream<number>(["Graph", "ticks"])) {
@@ -1179,7 +1179,7 @@ describe("client streaming transport", () => {
           return sseResponse(raw);
         },
         async (calls) => {
-          const client = createStandardClient(BASE, { codec: "web" });
+          const client = createTGPClient(BASE, { codec: "web" });
           let caught: unknown;
           try {
             await collectStream(client.stream(["Graph", "ticks"]));
@@ -1210,7 +1210,7 @@ describe("client streaming transport", () => {
         );
       },
       async (calls) => {
-        const client = createStandardClient(BASE, { codec: "web" });
+        const client = createTGPClient(BASE, { codec: "web" });
         const error = await assertRejects<TransportError>(
           () => collectStream(client.stream(["Graph", "ticks"])),
           TransportError,
@@ -1232,7 +1232,7 @@ describe("client streaming transport", () => {
         return new Response(null, { status: 200 });
       },
       async (calls) => {
-        const client = createStandardClient(BASE, { codec: "web" });
+        const client = createTGPClient(BASE, { codec: "web" });
         await assertRejects(
           () => collectStream(client.stream(["Graph", "ticks"])),
           Error,
@@ -1255,7 +1255,7 @@ describe("client streaming transport", () => {
         return sseResponse(bytes, [1, 1, 2, 1]);
       },
       async (calls) => {
-        const client = createStandardClient(BASE, { codec: "web" });
+        const client = createTGPClient(BASE, { codec: "web" });
         const values = await collectStream<string>(client.stream(["Graph", "ticks"]));
         assertEquals(values, ["cr", "lf"]);
         assertEquals(calls.length, 1);
@@ -1273,7 +1273,7 @@ describe("client streaming transport", () => {
         return sseResponse(bytes, [1, 2, 1, 3]);
       },
       async (calls) => {
-        const client = createStandardClient(BASE, { codec: "json" });
+        const client = createTGPClient(BASE, { codec: "json" });
         const error = await assertRejects<TransportError>(
           () => collectStream(client.stream(["Graph", "hello"], [1])),
           TransportError,
@@ -1299,7 +1299,7 @@ describe("client streaming transport", () => {
         return sseResponse(bytes, [2, 1, 3, 4, 1]);
       },
       async (calls) => {
-        const client = createStandardClient(BASE, { codec: "json" });
+        const client = createTGPClient(BASE, { codec: "json" });
         const values = await collectStream<unknown>(client.stream(["Graph", "anything"], []));
         assertEquals(values, [1, "a:b", [1, 2]]);
         assertEquals(calls.length, 1);
@@ -1319,7 +1319,7 @@ describe("client streaming transport", () => {
         return sseResponse(raw);
       },
       async (calls) => {
-        const client = createStandardClient(BASE, { codec: "json" });
+        const client = createTGPClient(BASE, { codec: "json" });
         const values = await collectStream<unknown>(client.stream(["Graph", "hello"], [1]));
         assertEquals(values, [1, { ok: true }, [1, 2]]);
         assertEquals(calls.length, 1);
