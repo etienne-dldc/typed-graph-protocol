@@ -72,6 +72,10 @@ function createTemporalTag(injectedTemporal?: TTemporalNamespace): TWebTag {
   };
 }
 
+export function findWebTag(tags: readonly TWebTag[], name: string): TWebTag | undefined {
+  return tags.find((tag) => tag.name === name);
+}
+
 export function createWebTags(temporal?: TTemporalNamespace): readonly TWebTag[] {
   const dateTag: TWebTag = {
     name: "date",

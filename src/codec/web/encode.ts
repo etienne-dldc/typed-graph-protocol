@@ -1,7 +1,9 @@
+import { guardDepthAndNodes, resolveGuardLimits } from "../../internal/guard.ts";
 import {
   throwCycleDetected,
   throwInvalidJsonValue,
   throwInvalidSanitizedValue,
+  wrapCodecError,
   wrapTagError,
 } from "./errors.ts";
 import {
@@ -12,9 +14,23 @@ import {
   setOwn,
 } from "./helpers.ts";
 import { addAnnotations, createMetaNode } from "./metadata.ts";
-import type { TSanitizeNode, TWebTag } from "./types.ts";
+import { assertWebCodecOptions } from "./options.ts";
+import { createWebTags } from "./tags.ts";
+import type { TSanitizeNode, TWebCodecOptions, TWebTag } from "./types.ts";
 
-export function sanitizeData(data: unknown, tags: readonly TWebTag[]): unknown {
+export function encodeWebValue(value: unknown, options: TWebCodecOptions): unknown {
+  assertWebCodecOptions(options);
+  const limits = resolveGuardLimits(options);
+  const tags = createWebTags(options.temporal);
+  try {
+    guardDepthAndNodes(value, limits);
+    return sanitizeData(value, tags);
+  } catch (error) {
+    throw wrapCodecError(error, "encode");
+  }
+}
+
+function sanitizeData(data: unknown, tags: readonly TWebTag[]): unknown {
   const active = new WeakSet<object>();
 
   const traverse = (item: unknown, path: string): TSanitizeNode => {

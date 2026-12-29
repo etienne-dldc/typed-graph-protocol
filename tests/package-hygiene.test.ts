@@ -193,7 +193,10 @@ describe("package hygiene", () => {
     assertEquals(existsSync(resolve("src/codec/json.ts")), false);
     assertEquals(existsSync(resolve("src/internal/web-codec.ts")), false);
     assertEquals(existsSync(resolve("src/codec/web.ts")), false);
+    assertEquals(existsSync(resolve("src/codec/web/runtime.ts")), false);
     assertEquals(existsSync(resolve("src/client.ts")), false);
+    assertEquals(existsSync(resolve("src/client/discovery-state.ts")), false);
+    assertEquals(existsSync(resolve("src/client/refetch.ts")), false);
     assertEquals(existsSync(resolve("src/url.ts")), false);
     for (const entry of [
       "src/codec/web/index.ts",
@@ -201,16 +204,14 @@ describe("package hygiene", () => {
       "src/codec/web/tags.ts",
       "src/codec/web/encode.ts",
       "src/codec/web/decode.ts",
-      "src/codec/web/runtime.ts",
+      "src/codec/web/options.ts",
       "src/codec/web/errors.ts",
       "src/codec/web/helpers.ts",
       "src/codec/web/metadata.ts",
       "src/client/index.ts",
       "src/client/types.ts",
       "src/client/codec.ts",
-      "src/client/discovery-state.ts",
       "src/client/transport.ts",
-      "src/client/refetch.ts",
       "src/client/create-client.ts",
       "src/url/index.ts",
       "src/url/parse.ts",
@@ -235,6 +236,20 @@ describe("package hygiene", () => {
     const clientSource = readFileSync(resolve("src/client/index.ts"), "utf8");
     assertStringIncludes(clientSource, "createTGPClient");
     assertStringIncludes(clientSource, "TGPClientOptions");
+    const client = createTGPClient("https://api.example.com/api");
+    assertEquals(Object.keys(client).sort(), [
+      "execMutation",
+      "execQuery",
+      "execStream",
+      "getDiscovery",
+    ]);
+    for (const removed of ["baseUrl", "refreshDiscovery", "exec", "query", "mutation", "stream"]) {
+      assertEquals(
+        (client as unknown as Record<string, unknown>)[removed],
+        undefined,
+        `unexpected client member ${removed}`,
+      );
+    }
     const urlSource = readFileSync(resolve("src/url/index.ts"), "utf8");
     assertStringIncludes(urlSource, "stringifyJsonURL");
     assertStringIncludes(urlSource, "parseJsonURL");

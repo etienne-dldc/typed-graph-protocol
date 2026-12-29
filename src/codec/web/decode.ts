@@ -1,7 +1,9 @@
+import { guardDepthAndNodes, resolveGuardLimits } from "../../internal/guard.ts";
 import {
   throwCustomTypeNotFound,
   throwInvalidJsonValue,
   throwInvalidResult,
+  wrapCodecError,
   wrapTagError,
 } from "./errors.ts";
 import {
@@ -13,14 +15,29 @@ import {
   setOwn,
 } from "./helpers.ts";
 import { buildTrie, parseMetaPath, type TMetaAnnotation, type TTrieNode } from "./metadata.ts";
-import type { TRestoreContext, TWebTag } from "./types.ts";
+import { assertWebCodecOptions } from "./options.ts";
+import { createWebTags, findWebTag } from "./tags.ts";
+import type { TRestoreContext, TWebCodecOptions, TWebTag } from "./types.ts";
 
-export function restoreData(
+export function decodeWebValue(value: unknown, options: TWebCodecOptions): unknown {
+  assertWebCodecOptions(options);
+  const limits = resolveGuardLimits(options);
+  const tags = createWebTags(options.temporal);
+  const restoreCtx: TRestoreContext = { temporal: options.temporal };
+  try {
+    guardDepthAndNodes(value, limits);
+    return restoreData(value, tags, restoreCtx);
+  } catch (error) {
+    throw wrapCodecError(error, "decode");
+  }
+}
+
+function restoreData(
   data: unknown,
   tags: readonly TWebTag[],
   restoreCtx: TRestoreContext,
 ): unknown {
-  const findTag = (name: string): TWebTag | undefined => tags.find((tag) => tag.name === name);
+  const findTag = (name: string): TWebTag | undefined => findWebTag(tags, name);
 
   const readResult = (): {
     json: unknown;

@@ -9,7 +9,8 @@ import {
   type TCodecErrorInit,
   type TCodecErreurData,
 } from "../../internal/codec-errors.ts";
-import { createWebRuntime } from "./runtime.ts";
+import { decodeWebValue } from "./decode.ts";
+import { encodeWebValue } from "./encode.ts";
 import type { TWebCodecOptions } from "./types.ts";
 
 export type { TCodecErrorCode, TCodecErrorInit, TCodecErreurData };
@@ -32,19 +33,10 @@ export type {
   TWebTagName,
 } from "./types.ts";
 
-function prepareWebRuntime(options: TWebCodecOptions = {}) {
-  if (options === null || typeof options !== "object") {
-    throw createCodecError("Invalid web codec options: expected an object", {
-      code: "InvalidCodecOptions",
-    });
-  }
-  return createWebRuntime(options);
-}
-
 export function webCodecEncode(value: unknown, options: TWebCodecOptions = {}): unknown {
-  return prepareWebRuntime(options).encode(value);
+  return encodeWebValue(value, options);
 }
 
 export function webCodecDecode(value: unknown, options: TWebCodecOptions = {}): unknown {
-  return prepareWebRuntime(options).decode(value);
+  return decodeWebValue(value, options);
 }
