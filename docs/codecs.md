@@ -123,12 +123,13 @@ Validation rules when discovery is fetched:
    `Invalid TGP discovery document: get must be "never", "emptyOnly" or "urlEncoded"`
    (see [URL encoding specification](url-encoding.md#2-discovery-field-get)).
 
-The reference client supports the `"web"` codec name and selects it for
-discovery-driven endpoint calls; direct calls may select `"web"` or omit it for
-the plain-JSON base without discovery. An empty string or whitespace-only value
-is never treated as the absent field. A client **MUST NOT** silently fall back
-to plain-JSON behaviour when a fetched `codec` value is present but invalid or
-unsupported.
+The package client supports the `"web"` codec name. Its direct endpoint calls
+use only the configured `codec` option (`"web"` or omitted for the plain-JSON
+base); `getDiscovery()` validates the discovery document including `codec` but
+does not configure direct-call behavior. An empty string or whitespace-only
+value is never treated as the absent field. A client **MUST NOT** silently fall
+back to plain-JSON behaviour when a fetched `codec` value is present but invalid
+or unsupported.
 
 ### 2.3 Server codec configuration and closed enum
 
@@ -625,24 +626,26 @@ A conforming TGP v1 client implementing the codec extension:
   between `codec` and `api`; validation order is `protocolVersion`, then
   `codec` when present, then `get` when present, then `api`. It is not required
   to validate `api` nodes or schema details.
-- **MUST** support the `"web"` codec, select the codec advertised by discovery
-  for discovery-driven calls or the configured `"web"` codec for direct calls,
-  and use it for all endpoint values and codec-aware error payloads; omitting
-  the codec uses the plain-JSON base, and discovery is always parsed as plain
-  JSON.
-- **MUST** encode the arguments array once with the active `web` codec (or use
-  plain JSON in base mode), send it as JSON text in POST bodies (or the GET form
-  allowed by the URL encoding specification and its advertised `get` mode),
-  parse JSON endpoint responses with the active encoding, and decode SSE item/
-  error data with the active encoding.
+- **MUST** support the `"web"` codec and use the configured `"web"` codec (or
+  omitted codec for the plain-JSON base) for direct endpoint calls and
+  codec-aware error payloads; discovery is always parsed as plain JSON. The
+  package client's `getDiscovery()` validates optional `codec` metadata, while
+  its direct calls (`execQuery()`, `execMutation()`, `execStream()`) never fetch
+  discovery or select a codec from it.
+- **MUST** encode the arguments array once with the configured `web` codec (or
+  use plain JSON in base mode), send it as JSON text in POST bodies (or the GET
+  form allowed by the URL encoding specification and the configured `get`
+  mode), parse JSON endpoint responses with the active encoding, and decode SSE
+  item/error data with the active encoding.
 - **MUST** handle HTTP error responses by decoding with the `web` codec when
   active and safely falling back to raw parsed/plain JSON `{ message, code? }`
   extraction; **SHOULD** surface transport status, message, optional code and
   body. For streams, distinguish pre-stream HTTP status errors from SSE `error`
   events as specified in core and §6.2.
-- **MAY** cache discovery for an arbitrary duration with no expiration required
-  and **SHOULD** refetch it after a `4xx` endpoint response when discovery is
-  used. It **SHOULD** use bounded web codec limits (reference defaults
+- The package client does not cache discovery: `getDiscovery()` fetches fresh
+  discovery on every call, and direct `execQuery()`, `execMutation()` and
+  `execStream()` calls never fetch discovery or refetch discovery after endpoint
+  errors. It **SHOULD** use bounded web codec limits (reference defaults
   `maxDepth = 128`, `maxNodes = 100000`) and support Temporal restoration via an
   injected namespace or `globalThis.Temporal` with clear `TemporalUnavailable`
   failures.

@@ -104,11 +104,12 @@ TGP v1 has a core protocol and two optional companion extensions:
 Discovery is optional for endpoint calls. A client can call an endpoint directly
 when it knows the endpoint's path, call type (`query`, `mutation` or `stream`),
 encoding (a configured `"web"` codec or the plain-JSON base) and GET mode
-(configured out of band, defaulting to `"never"` when discovery is not loaded),
-without fetching or validating discovery or the `ApiTree` schema.
-Discovery-driven clients may fetch discovery to locate endpoints, read
-`ApiEndpoint.type` and select the advertised `codec` and `get` mode; cached
-discovery's `get` mode is used when available.
+(configured out of band, defaulting to `"never"`), without fetching or
+validating discovery or the `ApiTree` schema. Clients may fetch discovery
+separately to inspect endpoint metadata and the advertised `codec` and `get`
+fields. The package client separates the two: `getDiscovery()` fetches fresh
+discovery, while `execQuery()`, `execMutation()` and `execStream()` are direct
+calls that use only configured options and never fetch discovery.
 
 ## Quick discovery example
 
@@ -264,7 +265,7 @@ this repository with vite-plus (`vp`). Its public subpath exports are:
 | --- | --- |
 | `.` | Re-exports the complete public API from all subpaths. |
 | `./discovery` | Discovery document and API tree types (`TGPDiscovery`, `TGPCodecName`, `TGPGetMode`, `TGP_PROTOCOL_VERSION`), `parseDiscovery` and `fetchDiscovery`. |
-| `./client` | `createTGPClient` for direct `query`, `mutation` and `stream` calls plus discovery-driven `exec`, the `codec` option (`"web"` or omitted for plain JSON), the `get` option (`TGPGetMode`, default `"never"` when discovery is not loaded), `TransportError`, and `TGPClient`/`TGPClientOptions` types. |
+| `./client` | `createTGPClient(baseUrl, options)` returning only `getDiscovery()`, `execQuery()`, `execMutation()` and `execStream()`. Options: `codec` (`"web"` or omitted for plain JSON), `get` (`TGPGetMode`, default `"never"`), `temporal`, `maxDepth`, `maxNodes` and `init`. Also exports `TransportError` and `TGPClient`/`TGPClientOptions` types. `getDiscovery()` fetches fresh discovery on every call; `execQuery()`, `execMutation()` and `execStream()` are direct endpoint calls that never fetch discovery. |
 | `./codec/web` | The strict `web` codec standalone functions (`webCodecEncode`, `webCodecDecode`), `TWebCodecOptions`, `CodecErreur` and related types. Plain JSON is base behavior with no named codec. |
 | `./url` | AQF helpers: `stringifyJsonURL`, `parseJsonURL`, endpoint path/URL helpers and limits. |
 
@@ -278,45 +279,38 @@ import {
 } from "typed-graph-protocol/codec/web";
 import { parseJsonURL, stringifyJsonURL } from "typed-graph-protocol/url";
 
-// Discovery-driven client: exec(...) fetches discovery lazily, reads the
-// endpoint type from ApiEndpoint.type and dispatches the call. When discovery
-// has no codec field, the plain-JSON base applies; when get is absent, the
-// GET mode defaults to "never" (POST-only query endpoints).
-const client = createTGPClient("https://api.example.com/api");
+// Configure the codec and GET mode used by direct endpoint calls. Omitting
+// codec uses the plain-JSON base; get defaults to "never" (POST-only query
+// endpoints).
+const client = createTGPClient("https://api.example.com/api", {
+  codec: "web",
+  get: "urlEncoded",
+});
+
+// getDiscovery() fetches fresh discovery on every call; it does not cache.
 const discovery: TGPDiscovery = await client.getDiscovery();
 const baseDocument = parseDiscovery({ protocolVersion: 1, api: discovery.api });
 if (baseDocument.codec === undefined) {
   // Plain-JSON base mode; no codec extension is advertised.
 }
 if (baseDocument.get === undefined) {
-  // GET mode defaults to "never".
+  // Advertised GET mode defaults to "never".
 }
-const todos = await client.exec<Array<{ id: string; title: string }>>(
-  ["Graph", "todos"],
-  [10],
-);
 
-// Direct calls do not fetch or validate discovery. query() and mutation()
-// resolve to decoded results; stream() returns an AsyncIterable<T>.
-// Set codec explicitly for a web-codec server, or omit it for the plain-JSON
-// base; configure get for direct calls when discovery is not loaded (default
-// "never"; cached discovery's get mode is used when available).
-const direct = createTGPClient("https://api.example.com/api", {
-  codec: "web",
-  get: "urlEncoded",
-});
-const directTodos = await direct.query<Array<{ id: string; title: string }>>(
+// execQuery(), execMutation() and execStream() are direct endpoint calls.
+// They use only the configured options (codec, get, temporal, maxDepth,
+// maxNodes, init) and never fetch discovery. execQuery/execMutation resolve to
+// decoded results; execStream returns an AsyncIterable<T>.
+const todos = await client.execQuery<Array<{ id: string; title: string }>>(
   ["Graph", "todos"],
   [10],
 );
-const directMutation = await direct.mutation<{ ok: boolean }>(
+const renamed = await client.execMutation<{ ok: boolean }>(
   ["Graph", "rename"],
   ["todo-1", "New title"],
 );
-const events = direct.stream<{ id: string }>(["Graph", "events"]);
+const events = client.execStream<{ id: string }>(["Graph", "events"]);
 // for await (const event of events) { ... }
-// Direct calls refetch cached discovery metadata after a 4xx endpoint response
-// when discovery metadata was being used.
 
 // The web codec uses a JSON envelope with optional metadata. webCodecEncode
 // and webCodecDecode accept optional TWebCodecOptions; omitting them uses
@@ -338,17 +332,19 @@ if (query !== undefined) {
 }
 ```
 
-Pass `{ get: "never" }` — for example
-`createTGPClient(baseUrl, { get: "never" })` — to force direct query calls to
-POST when discovery is not loaded (this is also the direct-call default). For
-`createTGPClient(baseUrl, { get: "urlEncoded" })`, direct query calls use AQF
-GET with encode-once round-trip self-check and POST fallback. In `"emptyOnly"`
-mode, zero-argument queries use GET with no query string and non-empty
-arguments use POST. Discovery-backed `exec(...)` honors the validated discovery
-`get` mode (absent means `"never"`); clients may always choose POST instead of
-GET. `exec(...)` refetches discovery when an endpoint response is `4xx`;
-discovery may be cached for an arbitrary duration and starts no expiration
-timer.
+`createTGPClient(baseUrl, options)` exposes only `getDiscovery()`,
+`execQuery()`, `execMutation()` and `execStream()`. `getDiscovery()` performs a
+fresh `GET` discovery request on every call and does not cache or coalesce
+requests. `execQuery()`, `execMutation()` and `execStream()` are direct endpoint
+calls using only the configured `codec` (`"web"` or omitted for plain JSON),
+`get` (default `"never"`), and `temporal`/`maxDepth`/`maxNodes`/`init` options;
+they never
+fetch discovery, never use discovery metadata to change codec or GET mode, and
+never refetch discovery after endpoint errors. Pass `{ get: "never" }` (the
+default) to keep query endpoints on POST; `{ get: "urlEncoded" }` uses AQF GET
+with encode-once round-trip self-check and POST fallback; in `"emptyOnly"` mode,
+zero-argument queries use GET with no query string and non-empty arguments use
+POST. Clients may always choose POST instead of GET.
 
 For local development from a checkout, run `pnpm install` once, then
 `pnpm check` (formatting, lint and type checks), `pnpm test` and `pnpm pack`.
