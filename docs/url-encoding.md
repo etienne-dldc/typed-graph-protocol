@@ -25,9 +25,11 @@ array with AQF.
   ([core §6.2](specification.md#62-base-request-summary)).
 - **This extension:** a server that supports this specification additionally
   accepts `GET` on **query** endpoints, with the URL query string carrying
-  `AQF(codec.encode(args))` when a codec is advertised in discovery, or
-  `AQF(args)` in plain-JSON base mode. Query endpoints still accept `POST`;
-  mutations and streams remain `POST`-only.
+  `AQF(codec.encode(args))` when a codec is active (advertised in discovery or
+  configured for a direct call), or `AQF(args)` in plain-JSON base mode. Query
+  endpoints still accept `POST`; mutations and streams remain `POST`-only.
+  Discovery is optional for calls; direct callers supply the query call form and
+  active encoding without fetching discovery.
 - **Codec companion:** the optional [Codec specification](codecs.md) defines
   the `codec` discovery field and `codec.encode`/`codec.decode`. This
   specification does not change codec rules, endpoint types, API tree shape,
@@ -59,16 +61,17 @@ surrounding normative text says so.
 ### 2.1 Overview and wire value
 
 Short query calls may encode the **arguments value** (the plain arguments array
-in base mode, or the codec-encoded arguments value when a codec is advertised;
-never an object with `path`) into the URL query string using **AQF**, the AQF
-mode of JSONURL. AQF is a compact, URL-oriented text syntax for JSON-compatible
-values. It is not JSON: where JSON uses quote characters and brackets, AQF uses
-`(...)` composites, `:` for object keys, `,` for separation and `!` escapes.
+in base mode, or the codec-encoded arguments value when a codec is active — that
+is, advertised in discovery or configured for a direct call; never an object
+with `path`) into the URL query string using **AQF**, the AQF mode of JSONURL.
+AQF is a compact, URL-oriented text syntax for JSON-compatible values. It is
+not JSON: where JSON uses quote characters and brackets, AQF uses `(...)`
+composites, `:` for object keys, `,` for separation and `!` escapes.
 
 The GET wire value is:
 
 ```
-AQF( codec.encode(args) )   when discovery advertises codec
+AQF( codec.encode(args) )   when a codec is active (advertised or configured)
 AQF( args )                 in plain-JSON base mode (no codec)
 ```
 
@@ -82,7 +85,7 @@ Examples with arguments `["foo", 123]`:
    `GET /api/Graph.aQuery?(json:(foo,123))`.
 
 The server parses the query with AQF and obtains the arguments array: in base
-mode the parsed value must itself be an array; with a codec advertised it
+mode the parsed value must itself be an array; with an active codec it
 applies `codec.decode` to the parsed value. In the `web` example, AQF yields
 `{"json":["foo",123]}` and `web` decode yields `["foo", 123]`.
 
@@ -103,7 +106,7 @@ yields `["foo", 123]` which `json` decode returns as-is.
 ### 2.2 Encoding rules (canonical AQF output)
 
 The AQF stringifier (`stringifyJsonURL`) works on the JSON-compatible value it
-is given: the result of codec encoding when a codec is advertised, or the plain
+is given: the result of codec encoding when a codec is active, or the plain
 arguments array in base mode. It has these rules:
 
 | Input value | AQF output | Notes |
@@ -257,8 +260,9 @@ use this GET/POST selection algorithm for **query** endpoints. Mutations and
 stream endpoints always use `POST` per core.
 
 1. Encode the positional argument array exactly once with the active encoding:
-   `encodedArgs = codec.encode(args)` when a codec is advertised, or
-   `encodedArgs = args` in plain-JSON base mode. The encoded value is used for
+   `encodedArgs = codec.encode(args)` when a codec is active (advertised or
+   configured), or `encodedArgs = args` in plain-JSON base mode. The encoded
+   value is used for
    both the GET query and, if needed, the POST body. **Do not encode again** on
    fallback.
 2. Attempt to AQF-stringify `encodedArgs`. If stringifying throws or returns
@@ -280,9 +284,9 @@ stream endpoints always use `POST` per core.
    is chosen, send `POST <endpointUrl>` as in
    [core §6.2](specification.md#62-base-request-summary) with body
    `JSON.stringify(encodedArgs)` (plain JSON in base mode, or the
-   codec-encoded value when a codec is advertised), default header
+   codec-encoded value when a codec is active), default header
    `Content-Type: application/json`, and the same already-encoded arguments.
-   The server sees identical input on either path (after applying the advertised
+   The server sees identical input on either path (after applying the active
    codec on POST when present).
 
 This self-check prevents a GET request from being sent when AQF cannot
@@ -309,7 +313,7 @@ Server side GET decoding:
    without AQF decoding.
 2. Otherwise parse the URL search text as AQF and apply the active decoding:
    in plain-JSON base mode the parsed value **MUST** be the arguments array;
-   with a codec advertised apply `codec.decode(parsed)` and the decoded value
+   with an active codec apply `codec.decode(parsed)` and the decoded value
    **MUST** be an array.
 3. If AQF parsing fails, codec decode fails, or the resulting value is not an
    array, reject with `400` and error payload `{ message, code? }` (reference
@@ -361,7 +365,7 @@ A server implementing this extension (in addition to core conformance):
   `Accept` rules from core remain (`406` messages in
   [core §4.2](specification.md#42-base-transport-rules-by-type)).
 - **MUST** interpret the GET query as AQF of `codec.encode(args)` when a codec
-  is advertised, or AQF of the plain arguments array in base mode; missing or
+  is active, or AQF of the plain arguments array in base mode; missing or
   empty query means `[]`; the decoded result **MUST** be an array or the server
   rejects with `400` (reference message for non-array GET args:
   `Query args in the URL must be an array`).
@@ -377,14 +381,15 @@ A client implementing this extension (in addition to core conformance):
 
 - **MUST** use GET only for `query` endpoints; mutations and streams remain
   `POST`; stream requests still send `Accept: text/event-stream`.
-- **MUST** encode arguments **once** (with the advertised codec when present or
-  as the plain arguments array in base mode), use AQF(encodedArgs) for GET only
+- **MUST** encode arguments **once** (with the active codec — advertised or
+  configured — when present, or as the plain arguments array in base mode), use
+  AQF(encodedArgs) for GET only
   if stringify succeeds, URL length is within the configured client limit
   (reference default `2000`), and an AQF round-trip deep-equality self-check
   passes; otherwise **MUST** fall back to POST with the same already-encoded
   args and `Content-Type: application/json` (no re-encoding).
 - **MUST** handle `400`/`414` error responses per core error handling, with
-  codec-aware parsing when a codec is advertised.
+  codec-aware parsing when a codec is active.
 - **MUST NOT** attempt GET for mutation or stream endpoints, and **MUST NOT**
   rely on GET support being advertised in discovery.
 

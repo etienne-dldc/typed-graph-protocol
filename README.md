@@ -3,9 +3,10 @@
 Typed Graph Protocol (TGP) is a protocol for typed, discoverable HTTP APIs. An
 API is described as a **typed graph**: a tree of namespaces whose leaves are
 endpoints with declared endpoint type, arguments and result types. A server
-publishes that tree through a small discovery document, and clients use it to
-address endpoints, choose the right HTTP behaviour and encode values on the
-wire.
+publishes that tree through a small discovery document, and clients may use it
+to address endpoints, choose the right HTTP behaviour and encode values on the
+wire. Discovery is optional for endpoint calls: a client that knows an
+endpoint's path, type and encoding can call it directly.
 
 TGP v1 is split into a **core base protocol** and two optional companion
 specifications:
@@ -56,6 +57,8 @@ default rather than a protocol requirement.
   of the endpoint codec, so a client can read it before it knows how to decode
   endpoint values. The core document is `{ protocolVersion, api }`; the codec
   extension optionally adds `codec`.
+- **Agent-friendly API surface:** Provide an API surface that is discoverable,
+  human readable and easy to use by an agent.
 - **Optional inspectable GET requests:** the URL encoding extension allows short
   query calls to be sent as a single AQF (JSONURL AQF mode) query string, with a
   client-side round-trip check and a POST fallback that reuses the
@@ -91,64 +94,12 @@ TGP v1 has a core protocol and two optional companion extensions:
 | **Optional codec extension** | Adds the discovery `codec` field and transforms application values to/from JSON-compatible data. Protocol v1 standardizes exactly two names: `web` and `json`. |
 | **Optional URL encoding extension** | Permits AQF-encoded `GET` calls for query endpoints, with encode-once self-check and POST fallback. Mutations and streams remain POST. |
 
-### Request flow
-
-```
-API schema / graph
-       │
-       ▼
-  ApiTree  ──served by──▶  GET <apiBaseUrl>  ──▶  discovery document (plain JSON:
-                                                   protocolVersion, api [+ optional codec])
-                                                     │
-                                                     ▼
-                                         client reads protocolVersion, api
-                                         (+ codec when advertised)
-                                                     │
-                                                     ▼
-                                     client locates endpoint + endpoint type
-                                                     │
-                           ┌──────────────────────────┼──────────────────────────┐
-                           ▼                          ▼                          ▼
-                  query (POST base;          mutation (POST)            stream (POST + SSE)
-                  optional GET via
-                  URL encoding)
-                           │                          │                          │
-                           └──────────────┬───────────┴──────────────────────────┘
-                                          ▼
-                          encode args (plain JSON in base;
-                          codec.encode(args) if advertised) ──▶ HTTP request
-                                          │
-                                          ▼
-                         server decode(args) → validate → run endpoint
-                                          │
-                                          ▼
-                         serialize/encode result (plain JSON in base;
-                         codec.encode(...) if advertised) ──▶ JSON response / SSE events
-```
-
-More precisely:
-
-1. A server exposes an API tree at an API base URL.
-2. A client sends `GET` to the base URL with no endpoint path. The server
-   returns a plain JSON discovery document containing `protocolVersion: 1` and
-   the `api` tree. If the codec extension is used, the document also contains
-   `codec` (`"web"` or `"json"`); without it, the plain-JSON base applies.
-3. The client validates the discovery document, selects the advertised codec
-   when present (otherwise uses plain-JSON base), and locates an endpoint node.
-   The endpoint's `type` field declares its endpoint type (`query`, `mutation`
-   or `stream`).
-4. The client encodes the positional argument array once — as plain JSON in the
-   base, or with the selected codec when advertised. In the core base, query,
-   mutation and stream calls all use `POST` (stream requires
-   `Accept: text/event-stream`). Under the optional URL encoding extension, a
-   query first tries an AQF-encoded GET URL after a client-side round-trip
-   check, otherwise falls back to POST; mutations and streams always use POST.
-5. The server parses/decodes the argument array with the same active encoding
-   (plain JSON or advertised codec), executes the endpoint and serializes/encodes
-   the result (or each streamed value) accordingly. Errors are returned as
-   `{ message, code? }`, using plain JSON in base mode or codec-aware encoding
-   with safe JSON fallback when a codec is advertised. Stream errors are
-   delivered as an SSE `error` event.
+Discovery is optional for endpoint calls. A client can call an endpoint directly
+when it knows the endpoint's path, call type (`query`, `mutation` or `stream`)
+and encoding (a configured codec or the plain-JSON base), without fetching or
+validating discovery or the `ApiTree` schema. Discovery-driven clients may fetch
+discovery to locate endpoints, read `ApiEndpoint.type` and select an advertised
+codec.
 
 ## Quick discovery example
 
@@ -295,7 +246,7 @@ this repository with vite-plus (`vp`). Its public subpath exports are:
 | --- | --- |
 | `.` | Re-exports the complete public API from all subpaths. |
 | `./discovery` | Discovery document and API tree types, `parseDiscovery` and `fetchDiscovery`. |
-| `./client` | `createStandardClient` for generic query, mutation and stream calls, plus `TransportError` and client option types. |
+| `./client` | `createStandardClient` for direct `query`, `mutation` and `stream` calls plus discovery-driven `exec`, the `codec` option, `TransportError` and client option types. |
 | `./codec/web` | The strict `web` codec (`webCodec`, `createWebCodec`, `CodecErreur` and related types). |
 | `./codec/json` | The identity `json` codec (`jsonCodec`). |
 | `./url` | AQF helpers: `stringifyJsonURL`, `parseJsonURL`, endpoint path/URL helpers and limits. |
@@ -308,21 +259,39 @@ import { webCodec } from "typed-graph-protocol/codec/web";
 import { jsonCodec } from "typed-graph-protocol/codec/json";
 import { parseJsonURL, stringifyJsonURL } from "typed-graph-protocol/url";
 
-// Generic client: discovery is fetched lazily. When discovery has no codec
-// field, the client uses the plain-JSON base (the json identity codec).
+// Discovery-driven client: exec(...) fetches discovery lazily, reads the
+// endpoint type from ApiEndpoint.type and dispatches the call. When discovery
+// has no codec field, the plain-JSON base (the json identity codec) applies.
 const client = createStandardClient("https://api.example.com/api");
 const discovery: TStandardDiscovery = await client.getDiscovery();
 const baseDocument = parseDiscovery({ protocolVersion: 1, api: discovery.api });
 if (baseDocument.codec === undefined) {
   // Plain-JSON base mode; no codec extension is advertised.
 }
-
-// Query and mutation calls resolve to decoded results; client.stream returns
-// an AsyncIterable<T> for stream endpoints.
 const todos = await client.exec<Array<{ id: string; title: string }>>(
   ["Graph", "todos"],
   [10],
 );
+
+// Direct calls do not fetch or validate discovery. query() and mutation()
+// resolve to decoded results; stream() returns an AsyncIterable<T>.
+// Set codec explicitly for a non-plain-JSON server; without it, direct calls
+// use cached discovery metadata when available, otherwise the plain-JSON base.
+const direct = createStandardClient("https://api.example.com/api", {
+  codec: "web",
+});
+const directTodos = await direct.query<Array<{ id: string; title: string }>>(
+  ["Graph", "todos"],
+  [10],
+);
+const directMutation = await direct.mutation<{ ok: boolean }>(
+  ["Graph", "rename"],
+  ["todo-1", "New title"],
+);
+const events = direct.stream<{ id: string }>(["Graph", "events"]);
+// for await (const event of events) { ... }
+// Direct calls refetch cached discovery metadata after a 4xx endpoint response
+// when discovery metadata was being used.
 
 // The web codec uses a JSON envelope with optional metadata; json is identity.
 const wire = webCodec.encode(new Date("2024-01-01T00:00:00.000Z"));
@@ -340,7 +309,9 @@ if (query !== undefined) {
 Pass `{ urlEncoding: false }` — for example
 `createStandardClient(baseUrl, { urlEncoding: false })` — to force query endpoints
 to POST directly for the plain-JSON core base; the default keeps AQF GET with
-round-trip self-check and POST fallback.
+round-trip self-check and POST fallback. `exec(...)` is discovery-driven and
+refetches discovery when an endpoint response is `4xx`; discovery may be cached
+for an arbitrary duration and starts no expiration timer.
 
 For local development from a checkout, run `pnpm install` once, then
 `pnpm check` (formatting, lint and type checks), `pnpm test` and `pnpm pack`.

@@ -33,6 +33,9 @@ resolver system, HTTP framework, routing layer) are outside the protocol.
 - When discovery advertises `codec`, the selected codec applies to endpoint
   argument arrays, results, stream items and codec-aware error payloads as
   defined here, while discovery itself remains plain JSON.
+- Discovery is optional for endpoint calls. A direct call may select its codec
+  by client configuration without fetching discovery; the same codec wire and
+  error rules apply to the selected codec.
 - Endpoint types, API tree structure, endpoint addressing, HTTP/SSE framing,
   status codes, base limits, error payload shape, and security/conformance
   basics remain defined by the core specification. Codec-specific additions are
@@ -88,9 +91,13 @@ protocol version rather than repeated in discovery.
 
 ### 2.2 Discovery validation and codec selection
 
-A client implementing this specification validates the optional `codec` field as
-part of discovery validation, in addition to the core checks in
-[core §5.3](specification.md#53-client-discovery-validation). Validation rules:
+When a client implementing this specification fetches discovery, it validates
+the optional `codec` field as part of discovery validation, in addition to the
+core envelope/top-level checks in
+[core §5.3](specification.md#53-client-discovery-validation). A client making a
+direct call without discovery may select `"web"` or `"json"` by configuration
+instead; discovery is not required for endpoint calls. Validation rules when
+discovery is fetched:
 
 1. If `codec` is **absent** from discovery, the client selects plain-JSON base
    behaviour (no codec); this is valid core discovery.
@@ -104,9 +111,11 @@ part of discovery validation, in addition to the core checks in
    `api`.
 
 The reference client supports both standard codec names and selects the
-advertised codec for endpoint calls. An empty string or whitespace-only value is
+advertised codec for discovery-driven endpoint calls; direct calls may select a
+configured codec without discovery. An empty string or whitespace-only value is
 never treated as the absent field. A client **MUST NOT** silently fall back to
-plain-JSON behaviour when a `codec` value is present but invalid or unsupported.
+plain-JSON behaviour when a fetched `codec` value is present but invalid or
+unsupported.
 
 ### 2.3 Server codec configuration and closed enum
 
@@ -141,7 +150,8 @@ TGP v1 standardizes exactly two codec names:
 
 ### 3.2 Application of the selected codec
 
-When a codec is advertised in discovery, the same selected codec applies
+When a codec is active (advertised in discovery or configured for a direct
+call), the same selected codec applies
 symmetrically to:
 
 - query/mutation/stream argument arrays (`codec.encode(args)` on send /
@@ -152,7 +162,7 @@ symmetrically to:
   encoding with safe JSON fallback, §6);
 - not to discovery itself, which is always plain JSON.
 
-When no codec is advertised, none of these codec transformations apply; core
+When no codec is active, none of these codec transformations apply; core
 plain-JSON serialization is used instead.
 
 Custom codecs, custom wire types/tags and codec implementation overrides are
@@ -496,7 +506,7 @@ payload encoded as event data.
   through to the next step. The HTTP status is preserved as originally selected.
 - Discovery errors (non-2xx discovery, invalid discovery JSON) are plain JSON
   and do **not** use this codec-aware endpoint error path.
-- When no codec is advertised, core base error serialization applies
+- When no codec is active, core base error serialization applies
   ([core §6.8](specification.md#68-error-payload-shape-and-base-encoding)).
 
 ### 6.2 Client error response parsing
@@ -542,7 +552,7 @@ the runtime `undefined` tag, which is not a schema builtin):
 Standard builtins are validation-only: `Date`, `BigInt`, `URL`, `RegExp` and
 Temporal builtins validate runtime instances. Wire encoding is still performed
 solely by the selected codec based on runtime values. When no codec is
-advertised, core plain-JSON serialization applies
+active, core plain-JSON serialization applies
 ([core §7.2](specification.md#72-standard-builtins)).
 
 ## 8. Codec conformance checklist
@@ -583,26 +593,32 @@ A conforming TGP v1 server implementing the codec extension:
 
 A conforming TGP v1 client implementing the codec extension:
 
-- **MUST** parse discovery as plain JSON, validate `protocolVersion` and `api`
-  per core, and validate optional `codec`: absence selects plain-JSON base
-  behaviour; if present it **MUST** be a non-empty string equal to `"web"` or
-  `"json"`, and non-string/empty/other values **MUST** be rejected.
-- **MUST** support both standard codecs, select the advertised codec, and use
-  it for all endpoint values and codec-aware error payloads; discovery is always
-  parsed as plain JSON.
-- **MUST** encode the arguments array once with the selected codec, send it as
+- **MUST NOT** be required to fetch discovery or validate the `ApiTree` schema
+  before a direct endpoint call. When fetching discovery, it **MUST** parse it
+  as plain JSON, validate `protocolVersion` and top-level fields per core, and
+  validate optional `codec`: absence selects plain-JSON base behaviour; if
+  present it **MUST** be a non-empty string equal to `"web"` or `"json"`, and
+  non-string/empty/other values **MUST** be rejected. It is not required to
+  validate `api` nodes or schema details.
+- **MUST** support both standard codecs, select the codec advertised by
+  discovery for discovery-driven calls or the configured codec for direct calls,
+  and use it for all endpoint values and codec-aware error payloads; discovery
+  is always parsed as plain JSON.
+- **MUST** encode the arguments array once with the active codec, send it as
   JSON text in POST bodies (or AQF GET query only under the URL encoding
-  specification), parse JSON endpoint responses with the selected codec, and
-  decode SSE item/error data with the selected codec.
-- **MUST** handle HTTP error responses by decoding with the selected codec when
+  specification), parse JSON endpoint responses with the active codec, and
+  decode SSE item/error data with the active codec.
+- **MUST** handle HTTP error responses by decoding with the active codec when
   possible and safely falling back to raw parsed/plain JSON `{ message, code? }`
   extraction; **SHOULD** surface transport status, message, optional code and
   body. For streams, distinguish pre-stream HTTP status errors from SSE `error`
   events as specified in core and §6.2.
-- **SHOULD** use bounded web codec limits (reference defaults `maxDepth = 128`,
-  `maxNodes = 100000`), provide optional discovery caching with refresh, and
-  support Temporal restoration via an injected namespace or `globalThis.Temporal`
-  with clear `TemporalUnavailable` failures.
+- **MAY** cache discovery for an arbitrary duration with no expiration required
+  and **SHOULD** refetch it after a `4xx` endpoint response when discovery is
+  used. It **SHOULD** use bounded web codec limits (reference defaults
+  `maxDepth = 128`, `maxNodes = 100000`) and support Temporal restoration via an
+  injected namespace or `globalThis.Temporal` with clear `TemporalUnavailable`
+  failures.
 - **MUST NOT** rely on non-standard custom tags, custom codecs or codec
   implementation overrides for v1 interoperability.
 

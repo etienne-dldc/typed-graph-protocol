@@ -1,6 +1,7 @@
 // Server-Sent Events client reader adapted from @dldc/ts-api
 // transports/core/sse.ts (MIT), with streaming line splitting that handles
-// CRLF/CR/LF across chunk boundaries, comments and multiline data fields.
+// CRLF/CR/LF across chunk boundaries, a leading UTF-8 BOM, comments and
+// multiline data fields.
 
 import { TransportError } from "./transport-errors.ts";
 
@@ -25,6 +26,16 @@ export async function* readSse<T>(
   const decoder = new TextDecoder();
   let buffer = "";
   let blockLines: string[] = [];
+  let atStreamStart = true;
+
+  const appendDecoded = (text: string): void => {
+    if (atStreamStart && text.length > 0) {
+      atStreamStart = false;
+      buffer += text.charCodeAt(0) === 0xfeff ? text.slice(1) : text;
+      return;
+    }
+    buffer += text;
+  };
 
   const pushLine = (line: string, events: TSseEvent[]): void => {
     if (line === "") {
@@ -83,14 +94,14 @@ export async function* readSse<T>(
       if (done) {
         break;
       }
-      buffer += decoder.decode(value, { stream: true });
+      appendDecoded(decoder.decode(value, { stream: true }));
       const events: TSseEvent[] = [];
       consume(false, events);
       for (const event of events) {
         yield* applySseEvent<T>(event, decode);
       }
     }
-    buffer += decoder.decode();
+    appendDecoded(decoder.decode());
     const events: TSseEvent[] = [];
     consume(true, events);
     for (const event of events) {

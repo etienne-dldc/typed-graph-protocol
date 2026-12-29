@@ -70,7 +70,7 @@ Requirements apply to **servers** and **clients** unless stated otherwise.
 | **Endpoint** | An `ApiNode` of kind `"endpoint"` representing a callable operation with an endpoint type, positional arguments and a declared `returns` type. |
 | **Endpoint path** | The `path` string array identifying an endpoint, and the dot-separated URL path used to address it. |
 | **Endpoint type** | `query`, `mutation` or `stream`, declared by the endpoint's `type` field. |
-| **Plain-JSON base** | Core behaviour when no codec is advertised in discovery: arguments, results, stream items and error payloads are ordinary JSON values using normal JSON serialization. |
+| **Plain-JSON base** | Core behaviour when no codec is active (no `codec` advertised in discovery or configured for a direct call): arguments, results, stream items and error payloads are ordinary JSON values using normal JSON serialization. |
 | **Discovery document** | The plain JSON core document `{ protocolVersion: 1, api }` returned by `GET <apiBaseUrl>`. Companion specifications may add top-level fields (for example `codec`). |
 | **Codec** | Optional extension defined in the [Codec specification](codecs.md): a named pair of transformations `encode(value) -> JSON-compatible value` and `decode(jsonValue) -> value`. |
 | **Web codec** | Optional standard codec named `"web"` defined in the [Codec specification](codecs.md). |
@@ -93,33 +93,39 @@ in their companion specifications.
 
 ## 2. Protocol overview
 
-A TGP v1 interaction has five stages:
+A TGP v1 interaction has these stages (discovery is optional for endpoint calls):
 
 1. **Publish graph.** The server has an API tree describing entries,
    namespaces, endpoints, arguments, result types and named type declarations.
-2. **Discover.** A client sends `GET` to the API base URL with no endpoint path.
-   The server responds with plain JSON discovery `{ protocolVersion: 1, api }`.
-   Discovery is never codec-wrapped. A server implementing the codec extension
-   also advertises `codec` in the same document ([Codec specification](codecs.md)).
-3. **Select endpoint and codec.** The client validates the document, locates the
-   endpoint by `path`, and reads its endpoint type from the endpoint node's
-   `type` field (`"query"`, `"mutation"` or `"stream"`). If discovery advertises
-   `codec`, the client selects that standard codec; if `codec` is absent, the
-   plain-JSON base applies.
+2. **Discover (optional).** A client may send `GET` to the API base URL with no
+   endpoint path. The server responds with plain JSON discovery
+   `{ protocolVersion: 1, api }`. Discovery is never codec-wrapped. A server
+   implementing the codec extension also advertises `codec` in the same document
+   ([Codec specification](codecs.md)).
+3. **Select endpoint and codec.** A client may call an endpoint directly when it
+   knows the path and endpoint call form, without fetching or validating
+   discovery or the `ApiTree`. For discovery-driven calls, the client parses the
+   document's top-level fields, locates the endpoint by `path`, and reads its
+   endpoint type from the endpoint node's `type` field (`"query"`, `"mutation"`
+   or `"stream"`); it does not need to validate the `ApiTree` schema. When
+   discovery is used and advertises `codec`, the client selects that standard
+   codec; if `codec` is absent, the plain-JSON base applies. Direct calls select
+   their encoding from client configuration (a selected codec or the plain-JSON
+   base).
 4. **Call over HTTP.** In the core base, the client serializes the positional
    argument array as plain JSON and sends it with `POST` to the endpoint URL; a
-   stream endpoint requires `Accept: text/event-stream`. When the codec
-   extension is in use, the codec-encoded argument array is sent instead. The
-   optional [URL encoding specification](url-encoding.md) permits an AQF-encoded
-   `GET` URL for query endpoints after a client self-check and URL-length check,
-   with POST fallback.
+   stream endpoint requires `Accept: text/event-stream`. When a codec is active,
+   the codec-encoded argument array is sent instead. The optional
+   [URL encoding specification](url-encoding.md) permits an AQF-encoded `GET`
+   URL for query endpoints after a client self-check and URL-length check, with
+   POST fallback.
 5. **Decode result or error.** The server parses the JSON body (and applies the
-   advertised codec when present), validates and executes the endpoint, and
-   serializes the result (JSON for queries/mutations) or each yielded value
-   (SSE `message` events for streams). Errors use a `{ message, code? }` payload
-   serialized as JSON in base mode, or with the codec-aware encoding defined in
-   the [Codec specification](codecs.md) when a codec is advertised; stream
-   errors are delivered as an SSE `error` event.
+   active codec when present), validates and executes the endpoint, and
+   serializes the result (JSON for queries/mutations) or each yielded value as
+   JSON data on an SSE `message` event for streams. Errors use a
+   `{ message, code? }` payload serialized as JSON in base mode, or with the
+   codec-aware encoding defined in the [Codec specification](codecs.md) when a
+   codec is active; stream errors are delivered as an SSE `error` event.
 
 ## 3. Typed graph model
 
@@ -234,6 +240,10 @@ Rules and notes:
 - Every node's `path` is the full path from its entry root, including the entry
   name: root namespace `["Graph"]`, child namespace `["Graph", "todos"]`,
   endpoint `["Graph", "todos", "list"]`.
+- Namespace and endpoint names and every `path` segment **MUST NOT** contain `.`
+  (U+002E), which is reserved as the endpoint URL path separator (§6.1). A graph
+  containing a dot in any name or path segment is invalid and implementations
+  **MUST** reject it when parsing or building the graph.
 - An `ApiEndpoint` node discriminates on `kind: "endpoint"` and declares its
   operation type separately in `type: "query" | "mutation" | "stream"`. A
   conforming v1 endpoint **MUST** use one of those three values; missing or
@@ -250,7 +260,8 @@ Rules and notes:
   converts a direct builtin structure to `builtin` with empty `params`; generic
   builtins keep their positional `params`.
 - Builtins are schema vocabulary (§7); their wire representation depends on the
-  active encoding mode (plain-JSON base or advertised codec from the
+  active encoding mode (plain-JSON base, or a codec configured for a direct call
+  or selected from discovery as defined in the
   [Codec specification](codecs.md)), not on the builtin node itself.
 - The `types` array contains all top-level type declarations in the source
   model, including entries and declarations not reachable from endpoints.
@@ -365,8 +376,9 @@ Rules:
   or `"stream"`. Missing, `null`, non-string or unknown values make the endpoint
   non-conforming (§4.3).
 - The server **MUST** read endpoint behaviour from the endpoint's `type` field
-  and enforce the transport rules in §4.2. Clients read the endpoint type from
-  the endpoint node in discovery (or from the schema type when known).
+  and enforce the transport rules in §4.2. Clients use the endpoint type from
+  discovery when available, from schema/typed API metadata when known, or from
+  the direct call form chosen by the caller; discovery is not required (§5.3).
 - `returns` is always a plain declared `ApiType` with no wrapper. For query and
   mutation endpoints it is the result type carried on the wire as one encoded
   value; for stream endpoints it is the type of each streamed item, each encoded
@@ -423,10 +435,11 @@ are non-conforming v1 endpoints.
 
 - A conforming v1 server **MUST NOT** expose an endpoint node with a missing or
   invalid `type` value.
-- A conforming v1 client **MUST NOT** guess an endpoint type from `returns`,
-  builtin names or request shape; when discovery contains such an endpoint it
-  **MUST** reject the discovery document as non-conforming or refuse to invoke
-  that endpoint.
+- A conforming v1 client **MUST NOT** infer an endpoint type from `returns`,
+  builtin names or request shape. Discovery is optional for calls; when a client
+  does not have valid endpoint metadata, it may still invoke an endpoint directly
+  through a caller-selected call form (query, mutation or stream) with a known
+  path, but it **MUST NOT** guess an endpoint type from discovery contents.
 - The `returns` type of an endpoint does not determine its endpoint type. Any
   `ApiType` variant may appear in `returns` regardless of whether the endpoint
   is a query, mutation or stream.
@@ -440,6 +453,10 @@ Routers that return their own `404` outside the handler are deployment
 behavior; a canonical `404` remains an open question (§9).
 
 ## 5. Discovery
+
+Discovery is optional for endpoint calls: a client may invoke an endpoint
+directly when it knows the endpoint path and call form. Clients are not required
+to fetch or validate discovery or the `ApiTree` schema before calling endpoints.
 
 ### 5.1 Endpoint and request
 
@@ -463,10 +480,11 @@ recognized at the normalized prefix itself, with or without a trailing slash:
 - **Success:** `200` with `Content-Type: application/json` and the discovery
   document as the entire body. No codec envelope, no AQF, no endpoint path.
 - **Plain JSON:** the discovery document **MUST** always be plain JSON,
-  independent of any endpoint codec (`"web"` or `"json"`). A client **MUST** be
-  able to parse and validate discovery before knowing or using the endpoint
-  codec. Base discovery does not require a `codec` field; absence of `codec`
-  selects plain-JSON base behaviour.
+  independent of any endpoint codec (`"web"` or `"json"`). A client that uses
+  discovery **MUST** be able to parse its top-level fields and validate/select
+  an advertised `codec` without depending on the endpoint codec. Base discovery
+  does not require a `codec` field; absence of `codec` selects plain-JSON base
+  behaviour.
 - **Context:** discovery bypasses endpoint execution, request-scoped context
   hooks and the endpoint codec. The reference implementation serves discovery
   before delegating any other request to the web transport.
@@ -519,8 +537,16 @@ extra fields outside the companion specifications it implements.
 
 ### 5.3 Client discovery validation
 
-A client **MUST** fetch discovery with `GET` at the API base URL and validate
-it before issuing endpoint calls. Reference client transport behaviour:
+Discovery is optional for endpoint calls. A client **MUST NOT** be required to
+fetch discovery or validate the `ApiTree`/schema before invoking an endpoint
+directly; direct calls may supply the endpoint path, call form and active
+encoding from caller configuration. A direct call without discovery uses its
+configured codec or the plain-JSON base when no codec is selected.
+
+When a client fetches discovery (for example for discovery-driven dispatch,
+codec selection or endpoint metadata), it fetches with `GET` at the API base URL
+and validates the document envelope and top-level fields. Reference client
+transport behaviour:
 
 - Sends `Accept: application/json` when the caller did not supply an `Accept`
   header; forces method `GET`.
@@ -532,8 +558,8 @@ it before issuing endpoint calls. Reference client transport behaviour:
   `HTTP error! status: <status>`.
 - Malformed JSON is rejected as an invalid discovery document (reference
   message: `Invalid standard discovery document: malformed JSON`).
-- Core field validation order and reference messages (a codec-aware client
-  validates `codec` between `protocolVersion` and `api`):
+- Field validation order and reference messages (a codec-aware client validates
+  `codec` between `protocolVersion` and `api`):
   1. non-object document → `Invalid standard discovery document`
   2. missing `protocolVersion` → `Invalid standard discovery document: missing protocolVersion`
   3. `protocolVersion` not a number → `Invalid standard discovery document: protocolVersion must be a number`
@@ -543,43 +569,42 @@ it before issuing endpoint calls. Reference client transport behaviour:
   base behaviour; a client implementing the
   [Codec specification](codecs.md#22-discovery-validation-and-codec-selection)
   validates `codec` when present and rejects invalid values.
-- The reference client validates only top-level fields and the array members of
-  `api`; it does not deeply validate every node/type inside `api` before use. A
-  client consuming untrusted discovery **SHOULD** perform deeper structural
-  validation (§8.5).
+- Clients are not required to validate `api` nodes, types, paths, builtins or
+  other schema details from discovery. Discovery `api` is server-authoritative
+  metadata; clients that use it for typing, UI or discovery-driven dispatch may
+  read the fields they need without validating the whole `ApiTree`.
 
 ### 5.4 Caching
 
 - Discovery for a given API tree, protocol version and active companion-spec
   configuration (such as an advertised codec) is static within a server
-  configuration and **MAY** be cached.
+  configuration and **MAY** be cached. Versioning is handled independently
+  (§8.1); API and protocol evolution are not tied to discovery cache headers.
 - Servers **SHOULD** return the same valid v1 document for repeated discovery
   requests until the API or companion-spec configuration changes. The reference
   implementation generates the API tree once per engine and caches discovery
   in memory per engine and per codec identity. It emits no `Cache-Control`,
-  `ETag` or `Last-Modified` header, so
-  HTTP-layer caching is left to deployment configuration.
-- Clients **MAY** cache the discovery document and **SHOULD** provide a way to
-  refresh it when the server's API or companion-spec configuration may have
-  changed. The reference client fetches discovery lazily once per client through
-  a shared in-flight promise (so concurrent first calls do not duplicate the
-  request), caches the result, and offers an explicit force-refresh that
-  replaces the cached document, selected codec and cached endpoint metadata
-  derived from discovery; a failed lazy discovery clears the pending request so
-  a later attempt can retry.
-- Caching discovery is an optimization. A client **MUST NOT** assume discovery
-  can never change across sessions or after a refresh (the advertised codec may
-  differ or be added/removed).
+  `ETag` or `Last-Modified` header, so HTTP-layer caching is left to deployment
+  configuration.
+- Clients **MAY** cache the discovery document for an arbitrary duration; no
+  expiration is required. Clients **SHOULD** refetch discovery when an endpoint
+  response is a 4xx status. Implementations may coalesce concurrent fetches and
+  expose an explicit refresh; a failed fetch clears the pending request so a
+  later attempt can retry.
+- A client **MUST NOT** assume cached discovery metadata remains unchanged
+  across refetches (for example the advertised codec may differ or be
+  added/removed).
 
-### 5.5 Exposure warning
+### 5.5 Exposure and filtering
 
-Discovery exposes the **full API structure**: entry names, namespaces, endpoint
-names/paths, argument names and types, result types, named type declarations
-and comments. Deployments that must not expose internal operations, type
-details or comments **MUST** protect the discovery URL (for example with the
-same authentication/network policy as the API, or by serving a reduced graph)
-and **MUST NOT** place secrets in schema names or comments. TGP v1 does not
-define an authentication or discovery-reduction mechanism.
+Authentication, authorization, security and access control are outside TGP v1
+and implementation-defined. Discovery can expose API structure: entry names,
+namespaces, endpoint names/paths, argument names and types, result types, named
+type declarations and comments. A server **MAY** return a permission-filtered
+or reduced partial graph; the only protocol constraint is that the returned
+graph remains a valid `ApiTree` (§3, §5.2). TGP v1 defines no authentication,
+authorization or discovery-filtering mechanism; deployments decide how
+discovery and endpoints are protected and whether schema comments are exposed.
 
 ## 6. Endpoint addressing and HTTP transport
 
@@ -605,12 +630,12 @@ where the segments are the endpoint's `path` array in order (for example
   splits the remainder on `.`, and applies percent-decoding to each segment. An
   empty remainder yields the empty path `[]` (in standard discovery, the base
   URL itself is discovery, not an endpoint).
-- **Reference implementation detail / limitation:** because `.` is unreserved
-  in `encodeURIComponent`, a path segment that itself contains `.` is not
-  escaped by the reference client and would be split by the server. Implementers
-  **SHOULD** avoid dots inside individual endpoint/namespace names until this
-  is resolved (§9). Empty segments and trailing slashes are likewise not
-  special endpoint aliases.
+- Namespace and endpoint names and path segments **MUST NOT** contain `.`; a
+  graph with a dot in any name or path segment is invalid and fails at graph
+  parse/build time (§3.2). The dot is the reserved endpoint URL path separator;
+  no dot escaping is defined. Standard URL path component encoding/decoding
+  applies to each segment. Empty segments, trailing slashes and duplicate
+  separators are not special endpoint aliases.
 
 Examples:
 
@@ -624,25 +649,29 @@ Examples:
 
 | Endpoint type | Method | `Accept` | `Content-Type` | Body | Success response |
 | --- | --- | --- | --- | --- | --- |
-| `query` | `POST` (core; optional URL encoding spec also permits `GET`) | Client sets no default `Accept` | `application/json` | Body = JSON text of the arguments array (plain JSON in base mode, or `codec.encode(args)` when a codec is advertised) | `200` JSON body = JSON text of the result (`codec.encode(result)` when a codec is advertised) |
-| `mutation` | `POST` | Client sets no default `Accept` | `application/json` | Body = JSON text of the arguments array (plain JSON in base mode, or `codec.encode(args)` when a codec is advertised) | `200` JSON body = JSON text of the result (`codec.encode(result)` when a codec is advertised) |
-| `stream` | `POST` | `text/event-stream` | `application/json` | Body = JSON text of the arguments array (plain JSON in base mode, or `codec.encode(args)` when a codec is advertised) | `200` `text/event-stream` SSE events |
+| `query` | `POST` (core; optional URL encoding spec also permits `GET`) | Client sets no default `Accept` | `application/json` | Body = JSON text of the arguments array (plain JSON in base mode, or `codec.encode(args)` with an active codec) | `200` JSON body = JSON text of the result (`codec.encode(result)` with an active codec) |
+| `mutation` | `POST` | Client sets no default `Accept` | `application/json` | Body = JSON text of the arguments array (plain JSON in base mode, or `codec.encode(args)` with an active codec) | `200` JSON body = JSON text of the result (`codec.encode(result)` with an active codec) |
+| `stream` | `POST` | `text/event-stream` | `application/json` | Body = JSON text of the arguments array (plain JSON in base mode, or `codec.encode(args)` with an active codec) | `200` `text/event-stream` SSE events |
 
 Details and exact rules:
 
+- **Active codec:** a client selects its active codec from discovery when
+  discovery is used, or from client configuration for direct calls (§5.3), and
+  uses the plain-JSON base when no codec is active. A server uses its configured
+  active codec.
 - **Arguments are positional.** `args` is always a JSON array in endpoint
   argument order. In the plain-JSON base, the body is that array serialized as
-  JSON. When a codec is advertised, `codec.encode(args)` encodes the whole
-  array as one value ([Codec specification](codecs.md)). The body is **not**
+  JSON. With an active codec, `codec.encode(args)` encodes the whole array as
+  one value ([Codec specification](codecs.md)). The body is **not**
   `{ path, args }`; the path is in the URL.
 - **POST body:** the client **MUST** send JSON text of the arguments array
-  (plain JSON in base mode, or `JSON.stringify(codec.encode(args))` when a codec
-  is advertised) with method `POST`. The client **MUST** set
+  (plain JSON in base mode, or `JSON.stringify(codec.encode(args))` with an
+  active codec) with method `POST`. The client **MUST** set
   `Content-Type: application/json` unless the caller deliberately overrides it.
   The server reads the body as UTF-8 text, parses it as JSON (malformed JSON →
   `400`/`InvalidJson` or stream error event), applies `codec.decode` to the
-  parsed value when a codec is advertised, and **MUST** require the resulting
-  value to be an array; otherwise it rejects the request (reference: `400`,
+  parsed value when a codec is active, and **MUST** require the resulting value
+  to be an array; otherwise it rejects the request (reference: `400`,
   `Request body must be a JSON array of args`, or SSE `error` event for
   streams). A missing/empty body is invalid JSON.
 - **GET query:** base core does not define GET calls; query endpoints use POST.
@@ -669,7 +698,7 @@ For query and mutation endpoints:
 - Status is `200`.
 - Header `Content-Type: application/json`.
 - Body is JSON text of the result: in plain-JSON base mode, the result
-  serialized with ordinary JSON serialization; when a codec is advertised,
+  serialized with ordinary JSON serialization; with an active codec,
   `JSON.stringify(codec.encode(result))` as text. If the serializer yields
   `undefined` (JavaScript), the reference server sends the JSON literal `null`.
   A serialization or encoding failure is handled as a `500` error (§6.8).
@@ -681,45 +710,40 @@ For query and mutation endpoints:
 
 ### 6.4 SSE streaming responses
 
-A stream endpoint returns `200` with `Content-Type: text/event-stream` and these
-reference headers:
+A stream endpoint returns `200` with `Content-Type: text/event-stream` and
+follows [WHATWG Server-Sent Events](https://html.spec.whatwg.org/multipage/server-sent-events.html).
+The response body is UTF-8 SSE text. Servers commonly send `Cache-Control:
+no-cache`, `Connection: keep-alive` and `X-Accel-Buffering: no` to discourage
+buffering; the reference implementation sends these headers.
 
-```http
-Content-Type: text/event-stream
-Cache-Control: no-cache
-Connection: keep-alive
-X-Accel-Buffering: no
-```
+SSE wire format, field parsing, event dispatch, encoding and reconnection
+semantics follow WHATWG Server-Sent Events, including:
 
-Each item yielded by the endpoint is serialized/encoded with the active
-encoding and sent as an SSE event:
+- UTF-8 decoding with optional BOM handling and CRLF, LF or CR line endings;
+- comment lines starting `:` and unknown fields ignored;
+- standard processing of `event`, `data`, `id` and `retry` fields: multiple
+  `data:` lines are concatenated with LF, and an event is dispatched on a blank
+  line only when the data buffer is non-empty;
+- default event type `message` when no `event` field is present;
+- `id` updating the last event ID and `retry` setting the reconnection delay;
+  reconnecting clients use the standard reconnection behavior, honoring
+  `retry` and sending `Last-Event-ID` when a last event ID is available.
 
-```
-event: message
-data: <JSON text of the item's encoded value>
+TGP mapping:
 
-```
-
-- **Encoding:** in plain-JSON base mode, `data` is the JSON serialization of
-  the item; when a codec is advertised, `data` is `JSON.stringify(codec.encode(item))`
-  ([Codec specification](codecs.md)).
-- The canonical event name is `message`, serialized as `event: message`.
-- `data` is the JSON serialization of the encoded value (the same
-  `JSON.stringify` semantics as §6.3, with `null` if `undefined`). Line breaks
-  in the data string are split into multiple `data: ` lines; ordinary JSON
-  encoding does not contain literal line breaks.
-- Events are separated by a blank line. The reference server emits no `id`,
-  `retry`, comment or keep-alive events.
-- **Client acceptance:** a client **MUST** accept the canonical `event:
-  message` events and **MUST** also treat events with no `event` field (the
-  SSE default event type `message`) as messages. The reference client treats any
-  event whose name is not `error` as a message event, parses its `data` as JSON
-  and applies `codec.decode` when a codec is advertised; an empty `data` value
-  on a non-error event is ignored. Clients adjust to CRLF/CR/LF line endings,
-  ignore lines beginning `:`, join multiple `data:` fields with `\n`, parse
-  `event`, `data` and ignore `id`/`retry` fields for delivery.
+- **Stream items:** each yielded item is encoded with the active encoding and
+  carried as JSON text in the `data` field of an SSE event whose event type is
+  `message` (the SSE default event type). Servers may omit the `event` field or
+  emit `event: message`; both dispatch as `message` events. The JSON text must
+  be valid after standard SSE `data` line assembly; ordinary JSON serialization
+  does not contain literal line breaks. In plain-JSON base mode, `data` is the
+  JSON serialization of the item; when a codec is active, `data` is
+  `JSON.stringify(codec.encode(item))` ([Codec specification](codecs.md)), with
+  `null` if serialization yields `undefined` (§6.3). TGP v1 assigns semantics
+  only to `message` (default) and `error` events; clients may ignore other event
+  types.
 - **Stream errors:** an error before or during iteration is delivered as an
-  SSE event with name `error`:
+  SSE event with event type `error`:
 
   ```
   event: error
@@ -734,7 +758,9 @@ data: <JSON text of the item's encoded value>
   stream and throw/surface an error carrying the message and optional `code` and
   `body`. If the `error` event data is empty, the reference client uses
   `Stream error`; if it is non-JSON text, it uses the raw text as the message
-  and body; if decoding fails, it extracts fields from the raw parsed JSON.
+  and body; if decoding fails, it extracts fields from the raw parsed JSON. A
+  TGP `error` event is a terminal application error, not a transport
+  reconnection trigger.
 - **Pre-stream errors:** `405`/`406` endpoint-type violations are returned as
   JSON before streaming starts. `413` body-size violations (and `414` URL-size
   violations when the URL encoding extension is used) are also returned as JSON
@@ -743,10 +769,16 @@ data: <JSON text of the item's encoded value>
   `error` event with HTTP `200`. Errors thrown while encoding an individual
   stream item are caught by the SSE producer and emitted as an `error` event
   after any already-emitted values.
-- **Cancellation/backpressure:** the reference server's stream is a
-  `ReadableStream` driven by an async iterator; stopping consumption closes/
-  cancels through the underlying stream/iterator mechanics. TGP v1 does not
-  define resumable streams (`Last-Event-ID`), heartbeats or event IDs (§9).
+- **Reconnection:** standard SSE reconnection semantics apply (`id`, `retry`
+  and `Last-Event-ID`). Because TGP stream calls use `POST` with an arguments
+  body rather than a GET EventSource URL, a reconnecting TGP client reissues the
+  stream request to the same endpoint with the same arguments (encoded once per
+  request) and includes `Last-Event-ID` when a last event ID was received.
+  Servers **MAY** use `Last-Event-ID` to resume or replay a stream, or ignore it
+  and start a new stream; TGP does not mandate server-side replay semantics.
+- **Cancellation/backpressure:** stopping consumption cancels the underlying
+  HTTP stream/iterator per the client implementation; TGP does not prescribe
+  application-level backpressure beyond HTTP/SSE flow control.
 
 ### 6.5 Server request processing order
 
@@ -756,15 +788,15 @@ predicting which status wins when multiple problems exist):
 1. Decode the URL path and determine endpoint type from the endpoint's `type`
    field in the schema/discovery.
 2. Check endpoint type vs method and streaming `Accept` → `405`/`406` JSON error
-   response (base plain JSON, or codec-encoded when a codec is advertised).
+   response (base plain JSON, or codec-encoded when an active codec is used).
 3. Read arguments:
    - `POST` (body-carrying): enforce server `maxBodyBytes` (default
      `1,048,576` bytes = 1 MiB) using declared `Content-Length` and actual
-     streamed byte count → `413`; parse JSON, apply `codec.decode` when a codec
-     is advertised, require a JSON array.
+     streamed byte count → `413`; parse JSON, apply `codec.decode` when an
+     active codec is used, require a JSON array.
    - With the URL encoding extension, `GET` is also possible for query
      endpoints: check full URL string length → `414`; parse AQF query (or `[]`
-     if empty), decode args (with the advertised codec when present), require
+     if empty), decode args (with the active codec when present), require
      array ([URL encoding specification](url-encoding.md)).
 4. If argument reading failed:
    - `413` (and `414` when GET is used) **always** return a JSON error response
@@ -845,7 +877,7 @@ interface ErrorPayload {
 - **Base encoding:** in plain-JSON base mode, error payloads are serialized as
   `JSON.stringify(payload)`; if that fails, the server falls back to the literal
   JSON text `{"message":"Internal server error"}` while preserving the HTTP
-  status. When a codec is advertised, codec-aware encoding with safe JSON
+  status. When an active codec is used, codec-aware encoding with safe JSON
   fallback is defined in the [Codec specification](codecs.md#6-codec-aware-errors).
 - Discovery errors (non-2xx discovery, invalid discovery JSON) are plain JSON
   and do **not** use the endpoint error path.
@@ -863,7 +895,7 @@ interface ErrorPayload {
    no HTTP status on the resulting stream error (`status` is absent) and an
    empty payload yields `Stream error`.
 
-When a codec is advertised, client error response parsing uses the selected
+When an active codec is used, client error response parsing uses the selected
 codec with safe raw-JSON fallback as specified in the
 [Codec specification](codecs.md#6-codec-aware-errors).
 
@@ -926,7 +958,7 @@ representation of these builtins under each standard codec.
 Standard builtins are validation-only in the standard preset: `Date`, `BigInt`,
 `URL`, `RegExp` and Temporal builtins validate runtime instances. Wire encoding
 is performed solely by ordinary JSON serialization in base mode, or by the
-selected codec when one is advertised, based on runtime values.
+active codec when one is selected, based on runtime values.
 
 ### 7.3 Custom builtins and value representability
 
@@ -993,10 +1025,13 @@ extend the wire protocol or define a serialization:
   endpoint-type value set, tag list and HTTP/SSE behaviour are fixed by the
   version rather than repeated. The codec extension adds only the `codec` field
   when used ([Codec specification](codecs.md#2-discovery-and-codec-selection)).
-- Server caching is optional; reference behavior is in-memory per engine and
-  codec identity with no explicit HTTP cache headers (§5.4). Client caching is
-  optional; clients **SHOULD** support refresh and **MUST NOT** assume the codec
-  or API cannot change after a refresh.
+- Versioning is handled independently (§8.1); API and protocol evolution are
+  not tied to discovery cache headers. Server caching is optional; reference
+  behavior is in-memory per engine and codec identity with no explicit HTTP cache
+  headers (§5.4). Client caching is optional; clients **MAY** cache discovery
+  for an arbitrary duration (no expiration required) and **SHOULD** refetch
+  discovery when an endpoint response is a 4xx status. Clients **MUST NOT**
+  assume cached discovery metadata stays valid across refetches.
 
 ### 8.3 Server conformance checklist
 
@@ -1012,6 +1047,8 @@ A conforming TGP v1 core server:
   plain JSON body; discovery **MUST NOT** be codec-wrapped.
 - **MUST** address endpoints by base path + dot-joined percent-encoded segments
   and decode them accordingly.
+- **MUST** reject graphs containing `.` in any namespace/endpoint name or path
+  segment at graph parse/build time (§3.2, §6.1).
 - **MUST** emit a valid `kind: "endpoint"` node with `type` equal to `"query"`,
   `"mutation"` or `"stream"` for every exposed endpoint, and enforce the base
   transport rules from that `type` field: query POST JSON; mutation POST-only
@@ -1019,12 +1056,13 @@ A conforming TGP v1 core server:
   before execution (the URL encoding extension optionally widens query to
   GET/POST and defines its own conformance in [url-encoding.md](url-encoding.md)).
 - **MUST** parse POST args from a JSON body containing the arguments array (plain
-  JSON in base mode; codec-encoded when the codec extension is advertised) and
-  **MUST** require the decoded value to be an array, otherwise reject.
+  JSON in base mode; codec-encoded when a codec is active) and **MUST** require
+  the decoded value to be an array, otherwise reject.
 - **MUST** return success results as `200` JSON text of the result
-  (query/mutation), or `200` `text/event-stream` SSE with canonical
-  `event: message` events whose `data` is JSON of the item; unnamed message
-  events are client-accepted but canonical server output names `message`.
+  (query/mutation), or `200` `text/event-stream` SSE following WHATWG
+  Server-Sent Events with stream items as JSON `data` of `message` events (the
+  default event type; omitting `event` and emitting `event: message` are
+  equivalent).
 - **MUST** deliver stream errors as SSE `event: error` with encoded
   `{ message, code? }` (HTTP 200 once streaming), and non-streaming errors as
   JSON `{ message, code? }` with the statuses in §6.6. `413` pre-stream limit
@@ -1045,32 +1083,37 @@ A conforming TGP v1 core server:
 
 A conforming TGP v1 core client:
 
-- **MUST** fetch discovery with `GET` at the base URL (no endpoint path),
-  validate the document structure, and reject non-1 `protocolVersion`. Absence
-  of `codec` is valid and selects plain-JSON base behaviour; if the client
-  implements the codec extension, it validates and uses `codec` as specified in
-  the [Codec specification](codecs.md).
-- **MUST** read each endpoint's type from its `type` field
-  (`"query"`/`"mutation"`/`"stream"`) in discovery/schema, **MUST NOT** infer it
-  from `returns` or builtin names, and **MUST** use base transport: query POST;
-  mutation POST; stream POST with `Accept: text/event-stream`. If `type` is
-  missing or not one of those three values, the client **MUST** reject the
-  discovery document as non-conforming or refuse to invoke that endpoint.
+- **MUST NOT** be required to fetch or validate discovery or the `ApiTree`
+  schema before calling an endpoint. Direct calls may be made with a known
+  endpoint path and call form (query, mutation or stream), using a configured
+  codec or the plain-JSON base when no codec is selected.
+- When a client fetches discovery, it **MUST** parse it as plain JSON and
+  validate the top-level fields: reject non-1 `protocolVersion` and malformed
+  discovery documents; absence of `codec` selects plain-JSON base behaviour and
+  present `codec` is validated per the
+  [Codec specification](codecs.md#22-discovery-validation-and-codec-selection).
+  It is **NOT REQUIRED** to validate `api` nodes, types, paths, builtins or
+  other schema details from discovery.
+- **MUST** follow the endpoint transport rules (§4.2): query POST (or GET under
+  the optional URL encoding extension), mutation POST, and stream POST with
+  `Accept: text/event-stream`. When using discovery or schema metadata, the
+  client **MUST NOT** infer an endpoint type from `returns`, builtin names or
+  request shape; direct calls select the call form explicitly.
 - **MUST** send JSON request bodies containing the arguments array (plain JSON
-  in base mode, or the codec-encoded args array when a codec is advertised; not
-  `{path,args}`) with `Content-Type: application/json`, parse JSON endpoint
-  responses as text containing the result, and parse SSE values/error events as
-  specified (accept canonical `event: message` and unnamed default events;
-  surface `error` events as errors).
+  in base mode; active codec from discovery or direct-call configuration when
+  used; not `{path,args}`) with `Content-Type: application/json`, parse JSON endpoint
+  responses as text containing the result, and parse SSE streams according to
+  WHATWG Server-Sent Events (accepting default/`event: message` message events
+  and surfacing `error` events as errors).
 - **MUST** handle HTTP error responses by extracting `{ message, code? }` from
   JSON, safely falling back to raw text when parsing fails, and **SHOULD**
   surface transport status, message, optional code and body. For streams,
   distinguish pre-stream HTTP status errors (`405`/`406`/`413`/non-2xx) from SSE
-  `error` events (HTTP 200). When a codec is advertised, use codec-aware parsing
+  `error` events (HTTP 200). When a codec is active, use codec-aware parsing
   from the [Codec specification](codecs.md#6-codec-aware-errors).
-- **SHOULD** provide optional discovery caching with refresh and validate
-  untrusted discovery `api` structure more deeply before using it for
-  UI/typing/security-sensitive behavior; **MUST NOT** trust discovery as
+- **MAY** cache discovery for an arbitrary duration; no expiration is required.
+  Clients **SHOULD** refetch discovery when an endpoint response is a 4xx status.
+  Discovery metadata is informational and **MUST NOT** be treated as
   authorization or as a substitute for server validation.
 - If the client implements the codec extension or optional GET query encoding,
   it **MUST** also satisfy the corresponding conformance checklist in
@@ -1079,43 +1122,43 @@ A conforming TGP v1 core client:
 
 ### 8.5 Security and operational notes
 
-- **Discovery exposure:** the discovery URL reveals the complete API graph
-  (paths, arguments, types, comments). Protect it with authentication,
-  network restrictions or a reduced API tree if that structure is sensitive
-  (§5.5). Do not put secrets in schema names or comments.
-- **Authentication and authorization:** TGP v1 has no auth scheme. Deployments
-  **MUST** authenticate/authorize requests at the HTTP layer as needed,
-  including discovery if required. Caller-supplied headers are forwarded by the
-  reference client (`init.headers`), so bearer tokens/cookies can be applied at
-  the fetch/HTTP layer.
-- **Rate limiting and resource limits:** servers **SHOULD** apply rate limits,
+TGP v1 deliberately leaves authentication, authorization, security and access
+control to implementations. The following are non-normative operational notes:
+
+- **Authentication, authorization and exposure:** implementations define how
+  endpoints and discovery are authenticated/authorized and what discovery data
+  is visible. A server may return a permission-filtered partial graph, provided
+  it remains a valid `ApiTree` (§5.5). Caller-supplied headers are forwarded by
+  the reference client (`init.headers`), so bearer tokens/cookies can be applied
+  at the fetch/HTTP layer.
+- **Rate limiting and resource limits:** deployments can apply rate limits,
   request timeouts, concurrency limits and proxy limits in addition to
-  `maxBodyBytes`; configure body/URL limits at both proxy and handler layers
-  consistently. Clients **SHOULD** keep bounded request limits and handle
-  `413` errors (and `414` errors when using GET query encoding).
-- **Untrusted discovery:** a client consuming discovery from an untrusted
-  origin **MUST** validate version/document shape and **SHOULD** validate every
-  node/type/`path` and reject malformed trees before use. The reference client
-  validates only top-level fields and `api.entries`/`api.types` arrays; deeper
-  validation is recommended for untrusted input. Never execute code or construct
-  arbitrary filesystem/network targets from unvalidated discovery fields;
-  enforce endpoint paths are relative path segments and use trusted origin/TLS
-  policy.
-- **Server-authoritative validation:** schemas discovered by clients are not a
-  security control. Servers **MUST** validate decoded arguments and should
-  validate resolved outputs; unknown/missing builtin handling (e.g. accepting
-  `unknown` validation) can admit unchecked input and is an implementation
-  configuration risk.
+  `maxBodyBytes`; body/URL limits should be configured consistently at proxy and
+  handler layers. Clients should keep bounded request limits and handle `413`
+  and `414` errors.
+- **Discovery metadata:** discovery is optional metadata and not a security
+  control or a substitute for server validation. Clients do not need to fetch or
+  validate it to call endpoints directly. Never execute code or construct
+  arbitrary filesystem/network targets from unverified discovery metadata; use
+  trusted origin/TLS policy and validate data used for security-sensitive
+  decisions as appropriate.
+- **Server-side validation:** servers are responsible for validating decoded
+  arguments and resolved outputs; schema metadata discovered by clients is not
+  a security control. Unknown/missing builtin handling (for example accepting
+  `unknown` validation) is an implementation configuration risk.
 - **Error messages:** reference error payloads surface exception messages
   (`message`) and codes verbatim, and codec errors can include data-dependent
-  details in `message`. Production services **SHOULD** avoid leaking stack
-  traces or secrets in messages while preserving the `{ message, code? }`
-  shape; clients must treat messages as untrusted text (no HTML injection).
-- **SSE infrastructure:** proxies must not buffer SSE responses; the reference
-  sets `Cache-Control: no-cache`, `Connection: keep-alive` and
-  `X-Accel-Buffering: no`. Stream consumers should handle cancellation/timeouts
-  and treat malformed event JSON/decoding errors as stream failures. Stream
-  errors after `200` cannot change HTTP status; they arrive as `error` events.
+  details in `message`. Production services should avoid leaking stack traces
+  or secrets while preserving the `{ message, code? }` shape; clients should
+  treat messages as untrusted text (no HTML injection).
+- **SSE infrastructure:** proxies and load balancers should not buffer
+  `text/event-stream` responses; deployments may use headers such as
+  `Cache-Control: no-cache`, `Connection: keep-alive` and
+  `X-Accel-Buffering: no` (sent by the reference implementation). Stream
+  consumers should follow WHATWG Server-Sent Events reconnection semantics,
+  handle cancellation/timeouts and treat malformed event JSON/decoding errors as
+  stream failures. Stream errors after `200` arrive as `error` events and cannot
+  change the HTTP status.
 
 ## 9. Open questions / next steps
 
@@ -1136,27 +1179,10 @@ are **not** v1 behavior or requirements:
   non-conforming), and define a canonical `404` (or structured error) for
   unknown endpoint paths and non-callable nodes instead of relying on
   implementation error mapping (`400`/`500`).
-- **Path encoding edge cases:** resolve dot-containing or empty path segments
-  (the reference joins segments with `.` and does not escape dots inside a
-  segment), define behavior for trailing slashes/duplicate separators, and
-  formalize percent-encoding/Unicode normalization.
-- **Schema validation from discovery:** define a complete validation/normalization
-  algorithm for untrusted `ApiTree` documents (currently only minimal checks)
-  and semantics for unknown builtins, cyclic generic refs, comments and
-  optionality.
-- **Streaming semantics:** resumable streams/event IDs, heartbeats/keep-alives,
-  retry hints, backpressure/cancellation semantics, multi-line/data framing
-  edge cases, and named event extensions.
-- **Discovery caching and evolution:** standardize cache directives/ETags or
-  change detection, and clarify forward-compatible minor additions versus a new
-  `protocolVersion`.
 - **Extension advertisement and negotiation:** define how optional companion
   capabilities (such as GET query encoding support or non-standard extensions)
   are advertised or negotiated beyond the codec field, and how clients discover
   server limits.
-- **Security/privacy:** discovery redaction/reduced APIs, auth discovery
-  metadata, rate-limit/error signaling headers, and recommended CSS/HTML
-  escaping rules for error messages in browser clients.
 
 ## Appendix A. Reference implementation note
 
