@@ -19,10 +19,6 @@ export default defineConfig({
         replacement: resolve(root, "src/codec/web.ts"),
       },
       {
-        find: "typed-graph-protocol/codec/json",
-        replacement: resolve(root, "src/codec/json.ts"),
-      },
-      {
         find: "typed-graph-protocol/url",
         replacement: resolve(root, "src/url.ts"),
       },
@@ -72,7 +68,6 @@ export default defineConfig({
       discovery: "src/discovery.ts",
       client: "src/client.ts",
       "codec/web": "src/codec/web.ts",
-      "codec/json": "src/codec/json.ts",
       url: "src/url.ts",
     },
     format: ["esm"],

@@ -4,9 +4,9 @@ import {
   type ApiTree,
   type TGPCodecName,
   type TGPDiscovery,
+  type TGPGetMode,
 } from "./discovery.ts";
-import { jsonCodec } from "./codec/json.ts";
-import { createWebCodec, webCodec, type TCodec } from "./codec/web.ts";
+import { webCodecDecode, webCodecEncode, type TCodec } from "./codec/web.ts";
 import { buildTransportHeaders, decodeJsonResponse } from "./internal/http.ts";
 import { checkResponse, TransportError } from "./internal/transport-errors.ts";
 import { readSse } from "./internal/sse.ts";
@@ -23,14 +23,14 @@ export interface TGPClientOptions {
   maxNodes?: number;
   /**
    * Codec used by direct calls when discovery is not loaded. Defaults to the
-   * cached discovery codec when available, otherwise `jsonCodec`.
+   * cached discovery codec when available, otherwise plain JSON.
    */
   codec?: TGPCodecName;
   /**
-   * Use AQF GET calls for query endpoints when the round-trip self-check passes.
-   * Defaults to `true`; set to `false` to force POST-only query calls.
+   * GET mode used by direct query calls when discovery is not loaded. Defaults
+   * to `"never"`. When discovery is cached, its `get` field takes precedence.
    */
-  urlEncoding?: boolean;
+  get?: TGPGetMode;
 }
 
 export interface TGPClient {
@@ -43,16 +43,23 @@ export interface TGPClient {
   stream<T = unknown>(path: string[], args?: unknown[], init?: RequestInit): AsyncIterable<T>;
 }
 
+const baseJsonCodec: TCodec = {
+  encode: (value: unknown) => value,
+  decode: (value: unknown) => value,
+};
+
 type TEndpointKindEntry = ApiEndpointType | "invalid";
 
 interface TGPClientState {
   discovery: TGPDiscovery;
   codec: TCodec;
+  getMode: TGPGetMode;
   endpointTypes: Map<string, TEndpointKindEntry>;
 }
 
-interface TDirectCodecResolution {
+interface TDirectCallResolution {
   readonly codec: TCodec;
+  readonly getMode: TGPGetMode;
   readonly discoveryState?: TGPClientState;
 }
 
@@ -95,36 +102,53 @@ function resolveWebCodec(options: TGPClientOptions): TCodec {
     options.maxDepth === undefined &&
     options.maxNodes === undefined
   ) {
-    return webCodec;
+    return {
+      encode: (value: unknown) => webCodecEncode(value),
+      decode: (value: unknown) => webCodecDecode(value),
+    };
   }
-  return createWebCodec({
+  const webOptions = {
     temporal: options.temporal,
     maxDepth: options.maxDepth,
     maxNodes: options.maxNodes,
-  });
+  };
+  return {
+    encode: (value: unknown) => webCodecEncode(value, webOptions),
+    decode: (value: unknown) => webCodecDecode(value, webOptions),
+  };
 }
 
 function resolveClientCodec(discovery: TGPDiscovery, options: TGPClientOptions): TCodec {
   if (discovery.codec === "web") {
     return resolveWebCodec(options);
   }
-  return jsonCodec;
+  return baseJsonCodec;
 }
 
-function resolveDirectCodec(
+function resolveDirectCall(
   options: TGPClientOptions,
   cachedState: TGPClientState | undefined,
-): TDirectCodecResolution {
+): TDirectCallResolution {
+  let codec: TCodec;
   if (options.codec === "web") {
-    return { codec: resolveWebCodec(options) };
+    codec = resolveWebCodec(options);
+  } else if (cachedState !== undefined) {
+    codec = cachedState.codec;
+  } else {
+    codec = baseJsonCodec;
   }
-  if (options.codec === "json") {
-    return { codec: jsonCodec };
-  }
+
   if (cachedState !== undefined) {
-    return { codec: cachedState.codec, discoveryState: cachedState };
+    return {
+      codec,
+      getMode: cachedState.getMode,
+      discoveryState: cachedState,
+    };
   }
-  return { codec: jsonCodec };
+  return {
+    codec,
+    getMode: options.get ?? "never",
+  };
 }
 
 function endpointLabel(path: readonly string[]): string {
@@ -156,30 +180,38 @@ async function postEncodedJson<T>(
   return decodeJsonResponse<T>(response, codec);
 }
 
+async function getJson<T>(url: URL, init: RequestInit | undefined, codec: TCodec): Promise<T> {
+  const response = await fetch(url, {
+    ...init,
+    method: "GET",
+    body: undefined,
+    headers: buildTransportHeaders(init, { "Content-Type": "application/json" }),
+  });
+  return decodeJsonResponse<T>(response, codec);
+}
+
 async function execQuery<T>(
   baseUrl: string,
   path: string[],
   args: unknown[],
   init: RequestInit | undefined,
   codec: TCodec,
-  urlEncoding: boolean,
+  getMode: TGPGetMode,
 ): Promise<T> {
+  if (getMode === "emptyOnly" && args.length === 0) {
+    return await getJson<T>(buildEndpointUrl(baseUrl, path), init, codec);
+  }
   const encodedArgs = codec.encode(args);
-  if (!urlEncoding) {
-    return postEncodedJson<T>(buildEndpointUrl(baseUrl, path), encodedArgs, init, codec);
+  if (getMode === "never" || getMode === "emptyOnly") {
+    return await postEncodedJson<T>(buildEndpointUrl(baseUrl, path), encodedArgs, init, codec);
   }
   const getUrl = tryBuildGetUrl(baseUrl, path, encodedArgs, {
     maxUrlLength: DEFAULT_MAX_URL_LENGTH,
   });
   if (getUrl) {
-    const response = await fetch(getUrl, {
-      ...init,
-      method: "GET",
-      headers: buildTransportHeaders(init, { "Content-Type": "application/json" }),
-    });
-    return decodeJsonResponse<T>(response, codec);
+    return await getJson<T>(getUrl, init, codec);
   }
-  return postEncodedJson<T>(buildEndpointUrl(baseUrl, path), encodedArgs, init, codec);
+  return await postEncodedJson<T>(buildEndpointUrl(baseUrl, path), encodedArgs, init, codec);
 }
 
 async function execMutation<T>(
@@ -254,7 +286,6 @@ async function* runStreamWithDiscoveryRefetch<T>(
 }
 
 export function createTGPClient(baseUrl: string, options: TGPClientOptions = {}): TGPClient {
-  const urlEncoding = options.urlEncoding ?? true;
   let state: TGPClientState | undefined;
   let pending: Promise<TGPClientState> | undefined;
 
@@ -269,6 +300,7 @@ export function createTGPClient(baseUrl: string, options: TGPClientOptions = {})
       const next: TGPClientState = {
         discovery,
         codec: resolveClientCodec(discovery, options),
+        getMode: discovery.get ?? "never",
         endpointTypes: apiEndpointTypes(discovery.api),
       };
       state = next;
@@ -298,10 +330,6 @@ export function createTGPClient(baseUrl: string, options: TGPClientOptions = {})
     } catch {
       // Keep the original endpoint error; the cache stays cleared for retry.
     }
-  }
-
-  function resolveDirectCall(): TDirectCodecResolution {
-    return resolveDirectCodec(options, state);
   }
 
   return {
@@ -334,15 +362,15 @@ export function createTGPClient(baseUrl: string, options: TGPClientOptions = {})
       }
       return await runWithDiscoveryRefetch(
         current,
-        () => execQuery<T>(baseUrl, path, args, init, current.codec, urlEncoding),
+        () => execQuery<T>(baseUrl, path, args, init, current.codec, current.getMode),
         refetchDiscoveryAfterClientError,
       );
     },
     async query<T = unknown>(path: string[], args: unknown[] = [], init?: RequestInit): Promise<T> {
-      const direct = resolveDirectCall();
+      const direct = resolveDirectCall(options, state);
       return await runWithDiscoveryRefetch(
         direct.discoveryState,
-        () => execQuery<T>(baseUrl, path, args, init, direct.codec, urlEncoding),
+        () => execQuery<T>(baseUrl, path, args, init, direct.codec, direct.getMode),
         refetchDiscoveryAfterClientError,
       );
     },
@@ -351,7 +379,7 @@ export function createTGPClient(baseUrl: string, options: TGPClientOptions = {})
       args: unknown[] = [],
       init?: RequestInit,
     ): Promise<T> {
-      const direct = resolveDirectCall();
+      const direct = resolveDirectCall(options, state);
       return await runWithDiscoveryRefetch(
         direct.discoveryState,
         () => execMutation<T>(baseUrl, path, args, init, direct.codec),
@@ -363,7 +391,7 @@ export function createTGPClient(baseUrl: string, options: TGPClientOptions = {})
       args: unknown[] = [],
       init?: RequestInit,
     ): AsyncIterable<T> {
-      const direct = resolveDirectCall();
+      const direct = resolveDirectCall(options, state);
       yield* runStreamWithDiscoveryRefetch(
         direct.discoveryState,
         () => execStream<T>(baseUrl, path, args, init, direct.codec),
