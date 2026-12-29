@@ -16,10 +16,13 @@ specifications:
   (SSE) streaming, error payloads and builtins as schema vocabulary. It works
   with plain JSON values and POST-only requests, without any codec or
   URL-encoding extension.
-- **Codec specification** optionally adds a discovery `codec` field and the
-  `web` and `json` codecs for values that ordinary JSON cannot preserve.
-- **URL encoding specification** optionally permits AQF-encoded `GET` calls for
-  query endpoints, with POST fallback.
+- **Codec specification** optionally adds a discovery `codec` field (only
+  `"web"` in v1) and the `web` codec for values that ordinary JSON cannot
+  preserve. Plain JSON is the core base behavior, not a named codec.
+- **URL encoding specification** optionally adds a discovery `get` mode field
+  (`"never"`, `"emptyOnly"` or `"urlEncoded"`, absent meaning `"never"`) and
+  permits GET calls for query endpoints accordingly, with POST fallback in
+  `urlEncoded` mode.
 
 Everything else — how an API is authored, validated, routed or deployed — is
 left to implementations.
@@ -49,20 +52,24 @@ default rather than a protocol requirement.
 - **Small, explicit base transport:** the core uses plain HTTP with plain JSON
   values and POST requests for query, mutation and stream endpoints; streams use
   SSE. Endpoint type is declared on the endpoint, not guessed from the request.
-- **Optional codecs instead of ad-hoc wire types:** when plain JSON is not
-  enough, the codec extension lets values be encoded by a named codec. The `web`
-  codec preserves dates, bigints, URLs, regular expressions, special numbers,
-  `undefined` and Temporal values; the `json` codec is identity JSON.
+- **Optional codec instead of ad-hoc wire types:** plain JSON is the core base
+  behavior whenever no codec is active; v1 defines no named `"json"` codec.
+  When plain JSON is not enough, the codec extension lets values be encoded by
+  the `"web"` codec, which preserves dates, bigints, URLs, regular expressions,
+  special numbers, `undefined` and Temporal values.
 - **Discoverable before encoding:** discovery is always plain JSON independent
   of the endpoint codec, so a client can read it before it knows how to decode
   endpoint values. The core document is `{ protocolVersion, api }`; the codec
-  extension optionally adds `codec`.
+  extension optionally adds `codec: "web"` and the URL encoding extension
+  optionally adds `get`.
 - **Agent-friendly API surface:** Provide an API surface that is discoverable,
   human readable and easy to use by an agent.
-- **Optional inspectable GET requests:** the URL encoding extension allows short
-  query calls to be sent as a single AQF (JSONURL AQF mode) query string, with a
-  client-side round-trip check and a POST fallback that reuses the
-  already-encoded arguments.
+- **Optional inspectable GET requests:** the URL encoding extension advertises a
+  `get` mode. `emptyOnly` allows zero-argument GET calls with no query string;
+  `urlEncoded` allows short query calls to be sent as a single AQF (JSONURL AQF
+  mode) query string, with a client-side round-trip check and a POST fallback
+  that reuses the already-encoded arguments. `never` (or absent `get`) keeps
+  query endpoints POST-only.
 - **Implementation independence:** the wire format is documented without
   depending on a particular schema parser, validation library, HTTP framework
   or programming language.
@@ -88,18 +95,20 @@ TGP v1 has a core protocol and two optional companion extensions:
 | Piece | Role |
 | --- | --- |
 | **API tree** (`ApiTree`) | A serializable description of the API: root namespaces, nested namespaces, endpoints, arguments, result types and named type declarations. |
-| **Discovery document** | Plain JSON returned by `GET <apiBaseUrl>`. Core discovery is `{ protocolVersion, api }`; the codec extension optionally adds `codec`, giving `{ protocolVersion, codec, api }`. Core discovery never requires `codec`. |
+| **Discovery document** | Plain JSON returned by `GET <apiBaseUrl>`. Core discovery is the minimal `{ protocolVersion, api }` and a core-only server emits only those two fields. The codec extension optionally adds `codec: "web"`; the URL encoding extension optionally adds `get` (`"never"`, `"emptyOnly"` or `"urlEncoded"`; absent means `"never"`, explicit `"never"` is allowed). Combined discovery may be `{ protocolVersion, get, codec, api }`. |
 | **Endpoint type** | An `ApiEndpoint` field `type` (`"query"`, `"mutation"` or `"stream"`) declaring how the endpoint is called. `returns` is the plain declared result type, or the type of each streamed item for a stream endpoint. |
 | **Core HTTP transport** | Addresses endpoints as `<apiBaseUrl>/<segment>.<segment>...`, enforces endpoint types, carries arguments and results as plain JSON over POST, and streams with SSE. |
-| **Optional codec extension** | Adds the discovery `codec` field and transforms application values to/from JSON-compatible data. Protocol v1 standardizes exactly two names: `web` and `json`. |
-| **Optional URL encoding extension** | Permits AQF-encoded `GET` calls for query endpoints, with encode-once self-check and POST fallback. Mutations and streams remain POST. |
+| **Optional codec extension** | Adds the optional discovery `codec` field and transforms application values to/from JSON-compatible data. Protocol v1 standardizes only the `web` codec; plain JSON is the base protocol behavior when `codec` is absent. |
+| **Optional URL encoding extension** | Adds the optional discovery `get` field (`"never"`, `"emptyOnly"` or `"urlEncoded"`) and defines GET semantics for query endpoints: `emptyOnly` allows zero-argument GET with no query string; `urlEncoded` allows AQF-encoded GET with encode-once self-check and POST fallback. Mutations and streams remain POST. |
 
 Discovery is optional for endpoint calls. A client can call an endpoint directly
-when it knows the endpoint's path, call type (`query`, `mutation` or `stream`)
-and encoding (a configured codec or the plain-JSON base), without fetching or
-validating discovery or the `ApiTree` schema. Discovery-driven clients may fetch
-discovery to locate endpoints, read `ApiEndpoint.type` and select an advertised
-codec.
+when it knows the endpoint's path, call type (`query`, `mutation` or `stream`),
+encoding (a configured `"web"` codec or the plain-JSON base) and GET mode
+(configured out of band, defaulting to `"never"` when discovery is not loaded),
+without fetching or validating discovery or the `ApiTree` schema.
+Discovery-driven clients may fetch discovery to locate endpoints, read
+`ApiEndpoint.type` and select the advertised `codec` and `get` mode; cached
+discovery's `get` mode is used when available.
 
 ## Quick discovery example
 
@@ -108,6 +117,7 @@ codec.
 ```json
 {
   "protocolVersion": 1,
+  "get": "urlEncoded",
   "codec": "web",
   "api": {
     "entries": [
@@ -159,11 +169,14 @@ codec.
 }
 ```
 
-This shows a full codec-enabled v1 document: core discovery is
-`{ protocolVersion, api }`, and the optional codec specification adds
-`"codec": "web"`. When `codec` is absent, clients use plain-JSON base
-behaviour. The endpoint has `"type": "query"`, so the client calls `Graph.todos`
-as a query.
+This shows a combined v1 document exercising both optional companions: core
+discovery is `{ protocolVersion, api }`, the URL encoding specification adds
+`"get": "urlEncoded"`, and the codec specification adds `"codec": "web"`. A
+core-only server emits only `protocolVersion` and `api`. When `codec` is absent,
+clients use plain-JSON base behavior (plain JSON is not a named codec); when
+`get` is absent, clients use `"never"` (POST-only query endpoints), and an
+explicit `"get": "never"` is also valid. The endpoint has `"type": "query"`, so
+the client calls `Graph.todos` as a query.
 
 In the core plain-JSON base (discovery without `codec`), a call with no
 arguments sends the plain JSON arguments array `[]`:
@@ -176,9 +189,9 @@ Content-Type: application/json
 ```
 
 When the codec extension advertises `"codec": "web"` as shown above, the same
-no-argument POST body is `codec.encode([])` = `{"json":[]}`. Under the optional
-URL encoding extension, the call can also use a GET request with no arguments
-(an empty query string means `[]`):
+no-argument POST body is `webCodecEncode([])` = `{"json":[]}`. With the URL
+encoding extension advertising `get: "emptyOnly"` or `get: "urlEncoded"`, a
+zero-argument query can also use a GET request with no query string:
 
 ```http
 GET /api/Graph.todos
@@ -194,15 +207,19 @@ Content-Type: application/json
 ```
 
 Under the codec extension, the `web` codec encodes the args array as
-`{"json":[10]}` for the POST body. Under the optional URL encoding extension,
-the GET URL encodes that value with AQF as `(json:(10))`:
+`{"json":[10]}` for the POST body. Under the optional URL encoding extension
+with `get: "urlEncoded"`, the GET URL encodes that value with AQF as
+`(json:(10))`:
 
 ```http
 GET /api/Graph.todos?(json:(10))
 ```
 
-See [GET query value and AQF](docs/url-encoding.md#2-get-query-value-and-aqf)
-for details.
+With `get: "emptyOnly"`, non-empty arguments always use POST; with `get:
+"never"` or absent `get`, query endpoints are POST-only. See
+[Discovery field: get](docs/url-encoding.md#2-discovery-field-get) and
+[GET query value and AQF](docs/url-encoding.md#3-get-query-value-and-aqf) for
+details.
 
 ## Documentation map
 
@@ -221,7 +238,7 @@ for details.
   - [Scope and conventions](docs/codecs.md#1-scope-and-conventions)
   - [Discovery and codec selection](docs/codecs.md#2-discovery-and-codec-selection)
   - [Codec model and application](docs/codecs.md#3-codec-model-and-application)
-  - [JSON identity codec](docs/codecs.md#4-json-identity-codec)
+  - [Plain-JSON base behavior](docs/codecs.md#4-plain-json-base-behavior)
   - [Web strict codec](docs/codecs.md#5-web-strict-codec)
   - [Codec-aware errors](docs/codecs.md#6-codec-aware-errors)
   - [Builtin wire representation](docs/codecs.md#7-builtin-wire-representation)
@@ -230,10 +247,11 @@ for details.
   - [Reference implementation note](docs/codecs.md#appendix-a-codec-reference-implementation-note)
 - [URL encoding specification (v1)](docs/url-encoding.md)
   - [Scope and relationship to core](docs/url-encoding.md#1-scope-and-relationship-to-core)
-  - [GET query value and AQF](docs/url-encoding.md#2-get-query-value-and-aqf)
-  - [GET call rules and limits](docs/url-encoding.md#3-get-call-rules-and-limits)
-  - [URL encoding conformance](docs/url-encoding.md#4-url-encoding-conformance)
-  - [Open questions / next steps](docs/url-encoding.md#5-open-questions--next-steps)
+  - [Discovery field: get](docs/url-encoding.md#2-discovery-field-get)
+  - [GET query value and AQF](docs/url-encoding.md#3-get-query-value-and-aqf)
+  - [GET call rules and limits](docs/url-encoding.md#4-get-call-rules-and-limits)
+  - [URL encoding conformance](docs/url-encoding.md#5-url-encoding-conformance)
+  - [Open questions / next steps](docs/url-encoding.md#6-open-questions--next-steps)
   - [Reference implementation note](docs/url-encoding.md#appendix-a-url-encoding-reference-implementation-note)
 
 ## NPM package
@@ -245,28 +263,33 @@ this repository with vite-plus (`vp`). Its public subpath exports are:
 | Subpath | Purpose |
 | --- | --- |
 | `.` | Re-exports the complete public API from all subpaths. |
-| `./discovery` | Discovery document and API tree types (`TGPDiscovery`, `TGPCodecName`, `TGP_PROTOCOL_VERSION`), `parseDiscovery` and `fetchDiscovery`. |
-| `./client` | `createTGPClient` for direct `query`, `mutation` and `stream` calls plus discovery-driven `exec`, the `codec` option, `TransportError`, and `TGPClient`/`TGPClientOptions` types. |
-| `./codec/web` | The strict `web` codec (`webCodec`, `createWebCodec`, `CodecErreur` and related types). |
-| `./codec/json` | The identity `json` codec (`jsonCodec`). |
+| `./discovery` | Discovery document and API tree types (`TGPDiscovery`, `TGPCodecName`, `TGPGetMode`, `TGP_PROTOCOL_VERSION`), `parseDiscovery` and `fetchDiscovery`. |
+| `./client` | `createTGPClient` for direct `query`, `mutation` and `stream` calls plus discovery-driven `exec`, the `codec` option (`"web"` or omitted for plain JSON), the `get` option (`TGPGetMode`, default `"never"` when discovery is not loaded), `TransportError`, and `TGPClient`/`TGPClientOptions` types. |
+| `./codec/web` | The strict `web` codec standalone functions (`webCodecEncode`, `webCodecDecode`), `TWebCodecOptions`, `CodecErreur` and related types. Plain JSON is base behavior with no named codec. |
 | `./url` | AQF helpers: `stringifyJsonURL`, `parseJsonURL`, endpoint path/URL helpers and limits. |
 
 ```ts
 import type { TGPDiscovery } from "typed-graph-protocol";
 import { createTGPClient } from "typed-graph-protocol/client";
 import { parseDiscovery } from "typed-graph-protocol/discovery";
-import { webCodec } from "typed-graph-protocol/codec/web";
-import { jsonCodec } from "typed-graph-protocol/codec/json";
+import {
+  webCodecDecode,
+  webCodecEncode,
+} from "typed-graph-protocol/codec/web";
 import { parseJsonURL, stringifyJsonURL } from "typed-graph-protocol/url";
 
 // Discovery-driven client: exec(...) fetches discovery lazily, reads the
 // endpoint type from ApiEndpoint.type and dispatches the call. When discovery
-// has no codec field, the plain-JSON base (the json identity codec) applies.
+// has no codec field, the plain-JSON base applies; when get is absent, the
+// GET mode defaults to "never" (POST-only query endpoints).
 const client = createTGPClient("https://api.example.com/api");
 const discovery: TGPDiscovery = await client.getDiscovery();
 const baseDocument = parseDiscovery({ protocolVersion: 1, api: discovery.api });
 if (baseDocument.codec === undefined) {
   // Plain-JSON base mode; no codec extension is advertised.
+}
+if (baseDocument.get === undefined) {
+  // GET mode defaults to "never".
 }
 const todos = await client.exec<Array<{ id: string; title: string }>>(
   ["Graph", "todos"],
@@ -275,10 +298,12 @@ const todos = await client.exec<Array<{ id: string; title: string }>>(
 
 // Direct calls do not fetch or validate discovery. query() and mutation()
 // resolve to decoded results; stream() returns an AsyncIterable<T>.
-// Set codec explicitly for a non-plain-JSON server; without it, direct calls
-// use cached discovery metadata when available, otherwise the plain-JSON base.
+// Set codec explicitly for a web-codec server, or omit it for the plain-JSON
+// base; configure get for direct calls when discovery is not loaded (default
+// "never"; cached discovery's get mode is used when available).
 const direct = createTGPClient("https://api.example.com/api", {
   codec: "web",
+  get: "urlEncoded",
 });
 const directTodos = await direct.query<Array<{ id: string; title: string }>>(
   ["Graph", "todos"],
@@ -293,25 +318,37 @@ const events = direct.stream<{ id: string }>(["Graph", "events"]);
 // Direct calls refetch cached discovery metadata after a 4xx endpoint response
 // when discovery metadata was being used.
 
-// The web codec uses a JSON envelope with optional metadata; json is identity.
-const wire = webCodec.encode(new Date("2024-01-01T00:00:00.000Z"));
-const restored = webCodec.decode(wire) as Date;
-const identity = jsonCodec.decode(jsonCodec.encode({ ok: true }));
+// The web codec uses a JSON envelope with optional metadata. webCodecEncode
+// and webCodecDecode accept optional TWebCodecOptions; omitting them uses
+// the default limits.
+const wire = webCodecEncode(new Date("2024-01-01T00:00:00.000Z"));
+const restored = webCodecDecode(wire) as Date;
+const configuredWire = webCodecEncode(new Date("2024-01-01T00:00:00.000Z"), {
+  maxDepth: 64,
+});
+const configuredRestored = webCodecDecode(configuredWire, {
+  maxDepth: 64,
+}) as Date;
 
 // AQF URL encoding for query arguments, with a round-trip through the codec.
-const encodedArgs = webCodec.encode([10]);
+const encodedArgs = webCodecEncode([10]);
 const query = stringifyJsonURL(encodedArgs);
 if (query !== undefined) {
-  const decodedArgs = webCodec.decode(parseJsonURL(query));
+  const decodedArgs = webCodecDecode(parseJsonURL(query));
 }
 ```
 
-Pass `{ urlEncoding: false }` — for example
-`createTGPClient(baseUrl, { urlEncoding: false })` — to force query endpoints
-to POST directly for the plain-JSON core base; the default keeps AQF GET with
-round-trip self-check and POST fallback. `exec(...)` is discovery-driven and
-refetches discovery when an endpoint response is `4xx`; discovery may be cached
-for an arbitrary duration and starts no expiration timer.
+Pass `{ get: "never" }` — for example
+`createTGPClient(baseUrl, { get: "never" })` — to force direct query calls to
+POST when discovery is not loaded (this is also the direct-call default). For
+`createTGPClient(baseUrl, { get: "urlEncoded" })`, direct query calls use AQF
+GET with encode-once round-trip self-check and POST fallback. In `"emptyOnly"`
+mode, zero-argument queries use GET with no query string and non-empty
+arguments use POST. Discovery-backed `exec(...)` honors the validated discovery
+`get` mode (absent means `"never"`); clients may always choose POST instead of
+GET. `exec(...)` refetches discovery when an endpoint response is `4xx`;
+discovery may be cached for an arbitrary duration and starts no expiration
+timer.
 
 For local development from a checkout, run `pnpm install` once, then
 `pnpm check` (formatting, lint and type checks), `pnpm test` and `pnpm pack`.
@@ -325,13 +362,17 @@ run from this repository yet.
 The current reference implementation is the **standard preset** of the
 [`@dldc/ts-api`](https://github.com/dldc-packages/ts-api) package (`ts-api`),
 which provides the reference implementation for web transport, the strict
-`web` codec, the `json` codec, validation-only builtins and AQF/URL-encoding
-behavior. These specifications describe TGP v1, including the modular core base
-(plain JSON/POST transport, optional discovery `codec`, and protocol-level
-`ApiEndpoint.type`) plus the optional codec and URL encoding extensions; they
-do not define ts-api's TypeScript schema parser, resolver/context APIs,
-validation library integration or package exports. See the reference notes in
-the [core specification](docs/specification.md#appendix-a-reference-implementation-note),
+`web` codec, validation-only builtins and AQF/URL-encoding behavior. These
+specifications describe TGP v1, including the modular core base (plain-JSON/
+POST transport, optional discovery `codec` with only `"web"` and optional
+discovery `get`, and protocol-level `ApiEndpoint.type`) plus the optional codec
+and URL encoding extensions; plain JSON is the core base behavior, not a named
+codec. The `get` discovery field and its modes are TGP v1 additions; the
+`ts-api` standard preset reference does not advertise a `get` discovery field.
+These specifications do not define ts-api's TypeScript schema parser,
+resolver/context APIs, validation library integration or package exports. See
+the reference notes in the
+[core specification](docs/specification.md#appendix-a-reference-implementation-note),
 [codec specification](docs/codecs.md#appendix-a-codec-reference-implementation-note)
 and [URL encoding specification](docs/url-encoding.md#appendix-a-url-encoding-reference-implementation-note).
 

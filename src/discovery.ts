@@ -2,7 +2,9 @@ import { checkResponse } from "./internal/transport-errors.ts";
 
 export const TGP_PROTOCOL_VERSION = 1;
 
-export type TGPCodecName = "web" | "json";
+export type TGPCodecName = "web";
+
+export type TGPGetMode = "never" | "emptyOnly" | "urlEncoded";
 
 export type ApiPrimitiveTypeName = "string" | "number" | "boolean";
 
@@ -120,9 +122,14 @@ export interface DiscoveryV1 {
   api: ApiTree;
   /**
    * Optional codec advertisement from the codec extension. When absent, the
-   * base protocol uses plain JSON (the `"json"` identity codec).
+   * base protocol uses plain JSON values without a named codec.
    */
   codec?: TGPCodecName;
+  /**
+   * Optional GET support advertisement for query endpoints. When absent,
+   * clients treat it as `"never"`.
+   */
+  get?: TGPGetMode;
 }
 
 export type TGPDiscovery = DiscoveryV1;
@@ -150,8 +157,15 @@ export function parseDiscovery(value: unknown): TGPDiscovery {
     if (typeof value.codec !== "string" || value.codec.trim().length === 0) {
       throw new Error("Invalid TGP discovery document: codec must be a non-empty string");
     }
-    if (value.codec !== "web" && value.codec !== "json") {
-      throw new Error(`Unsupported codec "${value.codec}" (expected "web" or "json")`);
+    if (value.codec !== "web") {
+      throw new Error(`Unsupported codec "${value.codec}" (expected "web")`);
+    }
+  }
+  if ("get" in value) {
+    if (value.get !== "never" && value.get !== "emptyOnly" && value.get !== "urlEncoded") {
+      throw new Error(
+        'Invalid TGP discovery document: get must be "never", "emptyOnly" or "urlEncoded"',
+      );
     }
   }
   if (

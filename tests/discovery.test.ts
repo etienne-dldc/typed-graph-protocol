@@ -7,6 +7,7 @@ import {
   parseDiscovery,
   type ApiTree,
   type DiscoveryV1,
+  type TGPGetMode,
 } from "typed-graph-protocol/discovery";
 import { TransportError } from "typed-graph-protocol/client";
 import { assertEquals, assertRejects, assertStringIncludes, assertThrows } from "./utils/assert.ts";
@@ -38,6 +39,7 @@ describe("discovery parsing", () => {
     const parsed = parseDiscovery(fixture);
     assertEquals(parsed.protocolVersion, 1);
     assertEquals(parsed.codec, "web");
+    assertEquals(parsed.get, "urlEncoded");
     assertEquals(parsed.api.entries[0].name, "Graph");
     const endpoint = parsed.api.entries[0].children[0];
     assertEquals(endpoint.kind, "endpoint");
@@ -49,20 +51,101 @@ describe("discovery parsing", () => {
     assertEquals(base.protocolVersion, 1);
     assertEquals(base.codec, undefined);
     assertEquals(Object.hasOwn(base, "codec"), false);
+    assertEquals(base.get, undefined);
+    assertEquals(Object.hasOwn(base, "get"), false);
     assertEquals(Object.keys(base).sort(), ["api", "protocolVersion"]);
     assertEquals(base.api.entries[0].name, "Graph");
   });
 
   test("preserves unknown top-level fields for forward compatibility", () => {
-    const input = { ...baseDiscovery(), futureField: { nested: true } };
+    const input = {
+      ...baseDiscovery({ get: "emptyOnly" }),
+      futureField: { nested: true },
+    };
     const parsed = parseDiscovery(input) as DiscoveryV1 & { futureField?: unknown };
     assertEquals(parsed.futureField, { nested: true });
-    assertEquals(Object.keys(parsed).sort(), ["api", "codec", "futureField", "protocolVersion"]);
+    assertEquals(parsed.get, "emptyOnly");
+    assertEquals(Object.keys(parsed).sort(), [
+      "api",
+      "codec",
+      "futureField",
+      "get",
+      "protocolVersion",
+    ]);
   });
 
-  test("accepts optional codec (web/json/absent) and rejects every invalid document shape", () => {
+  test("accepts get modes never, emptyOnly and urlEncoded and preserves absent get", () => {
+    const modes: TGPGetMode[] = ["never", "emptyOnly", "urlEncoded"];
+    for (const mode of modes) {
+      const parsed = parseDiscovery(baseDiscovery({ get: mode }));
+      assertEquals(parsed.get, mode);
+      assertEquals(Object.hasOwn(parsed, "get"), true);
+    }
+    const absent = parseDiscovery(baseDiscovery());
+    assertEquals(absent.get, undefined);
+    assertEquals(Object.hasOwn(absent, "get"), false);
+  });
+
+  test("rejects invalid get values with exact message in codec-to-api validation order", () => {
+    const expectedGetMessage =
+      'Invalid TGP discovery document: get must be "never", "emptyOnly" or "urlEncoded"';
+    const invalidGets = [
+      null,
+      undefined,
+      "",
+      "   ",
+      "always",
+      "web",
+      "URLENCODED",
+      0,
+      false,
+      {},
+      [],
+    ];
+    for (const invalidGet of invalidGets) {
+      const error = assertThrows(
+        () => parseDiscovery(baseDiscovery({ get: invalidGet })),
+        Error,
+        expectedGetMessage,
+        `invalid get case`,
+      );
+      assertEquals(error.message, expectedGetMessage);
+    }
+
+    assertThrows(
+      () => parseDiscovery({ protocolVersion: "1", codec: "bad", get: "bad", api: [] }),
+      Error,
+      "Invalid TGP discovery document: protocolVersion must be a number",
+    );
+    assertThrows(
+      () => parseDiscovery({ protocolVersion: 2, codec: "bad", get: "bad", api: [] }),
+      Error,
+      "Unsupported TGP protocol version 2 (expected 1)",
+    );
+    assertThrows(
+      () => parseDiscovery(baseDiscovery({ codec: "bad", get: "bad", api: [] })),
+      Error,
+      'Unsupported codec "bad" (expected "web")',
+    );
+    assertThrows(
+      () => parseDiscovery(baseDiscovery({ codec: "json", get: "bad", api: [] })),
+      Error,
+      'Unsupported codec "json" (expected "web")',
+    );
+    assertThrows(
+      () => parseDiscovery(baseDiscovery({ get: "bad", api: [] })),
+      Error,
+      expectedGetMessage,
+    );
+    assertThrows(
+      () => parseDiscovery(baseDiscovery({ get: "never", api: [] })),
+      Error,
+      "Invalid TGP discovery document: missing api tree",
+    );
+  });
+
+  test("accepts optional codec (web/absent) and rejects every invalid document shape", () => {
     assertEquals(parseDiscovery(baseDiscovery()).codec, "web");
-    assertEquals(parseDiscovery(baseDiscovery({ codec: "json" })).codec, "json");
     const withoutCodec = baseDiscovery();
     delete withoutCodec.codec;
     const parsedWithoutCodec = parseDiscovery(withoutCodec);
@@ -95,15 +178,16 @@ describe("discovery parsing", () => {
       ["empty codec", baseDiscovery({ codec: "" }), "codec must be a non-empty string"],
       ["whitespace codec", baseDiscovery({ codec: "   " }), "codec must be a non-empty string"],
       ["non-string codec", baseDiscovery({ codec: 42 }), "codec must be a non-empty string"],
+      ["json codec", baseDiscovery({ codec: "json" }), 'Unsupported codec "json" (expected "web")'],
       [
         "unknown codec",
         baseDiscovery({ codec: "custom-unknown" }),
-        'Unsupported codec "custom-unknown" (expected "web" or "json")',
+        'Unsupported codec "custom-unknown" (expected "web")',
       ],
       [
         "padded codec",
         baseDiscovery({ codec: " web " }),
-        'Unsupported codec " web " (expected "web" or "json")',
+        'Unsupported codec " web " (expected "web")',
       ],
       [
         "missing api",
@@ -244,7 +328,7 @@ describe("fetchDiscovery", () => {
       await assertRejects(
         () => fetchDiscovery("https://api.example.com/api"),
         Error,
-        'Unsupported codec "custom-unknown" (expected "web" or "json")',
+        'Unsupported codec "custom-unknown" (expected "web")',
       );
     });
   });

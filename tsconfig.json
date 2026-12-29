@@ -15,7 +15,6 @@
       "typed-graph-protocol/discovery": ["./src/discovery.ts"],
       "typed-graph-protocol/client": ["./src/client.ts"],
       "typed-graph-protocol/codec/web": ["./src/codec/web.ts"],
-      "typed-graph-protocol/codec/json": ["./src/codec/json.ts"],
       "typed-graph-protocol/url": ["./src/url.ts"]
     },
     "strict": true,

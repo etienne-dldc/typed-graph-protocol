@@ -6,15 +6,16 @@
 
 **Core specification:** [docs/specification.md](specification.md).
 
-**Companion:** [docs/url-encoding.md](url-encoding.md) (optional GET query
-encoding).
+**Companion:** [docs/url-encoding.md](url-encoding.md) (optional GET mode
+advertisement and AQF query encoding).
 
 This specification defines the codec model, the optional discovery `codec` field,
-the `"json"` and `"web"` standard codecs, codec-aware error encoding, builtin
-wire representation under codecs, and codec conformance requirements. It is an
-optional extension to the [core protocol](specification.md): a server that does
-not advertise `codec` uses the core plain-JSON base behaviour, and a core client
-does not require a codec.
+the `"web"` codec, codec-aware error encoding, builtin wire representation under
+codecs, and codec conformance requirements. Plain JSON is the core base protocol
+default, not a named codec. This is an optional extension to the
+[core protocol](specification.md): a server that does not advertise `codec`
+uses the core plain-JSON base behaviour, and a core client does not require a
+codec.
 
 Implementation details (schema authoring language, parser, validation engine,
 resolver system, HTTP framework, routing layer) are outside the protocol.
@@ -26,16 +27,22 @@ resolver system, HTTP framework, routing layer) are outside the protocol.
 - The [core specification](specification.md) defines discovery as
   `{ protocolVersion: 1, api }` and base transport as plain JSON over POST.
 - This specification adds the optional top-level discovery field `codec`:
-  when used, discovery is `{ protocolVersion: 1, codec, api }`.
+  when used, discovery is `{ protocolVersion: 1, codec, api }` with the only
+  v1 codec name `"web"`.
 - When discovery omits `codec`, the core plain-JSON base behaviour applies:
   arguments, results, stream items and error payloads use ordinary JSON
-  serialization ([core §6.2](specification.md#62-base-request-summary)).
-- When discovery advertises `codec`, the selected codec applies to endpoint
+  serialization ([core §6.2](specification.md#62-base-request-summary)). Plain
+  JSON is base protocol behavior, not a named codec.
+- When discovery advertises `codec: "web"`, the `web` codec applies to endpoint
   argument arrays, results, stream items and codec-aware error payloads as
   defined here, while discovery itself remains plain JSON.
-- Discovery is optional for endpoint calls. A direct call may select its codec
-  by client configuration without fetching discovery; the same codec wire and
-  error rules apply to the selected codec.
+- The [URL encoding specification](url-encoding.md) may add the optional
+  top-level `get` field; combined discovery may be
+  `{ protocolVersion, get, codec, api }`. This specification defines only
+  `codec`.
+- Discovery is optional for endpoint calls. A direct call may select the `web`
+  codec by client configuration without fetching discovery, or omit it to use
+  the plain-JSON base; the same wire and error rules apply.
 - Endpoint types, API tree structure, endpoint addressing, HTTP/SSE framing,
   status codes, base limits, error payload shape, and security/conformance
   basics remain defined by the core specification. Codec-specific additions are
@@ -63,7 +70,7 @@ endpoint codec in the discovery document:
 ```ts
 interface DiscoveryV1WithCodec {
   protocolVersion: 1;
-  codec: "web" | "json";
+  codec: "web";
   api: ApiTree;
 }
 ```
@@ -81,13 +88,16 @@ interface DiscoveryV1WithCodec {
 
 | Field | Type | Rules |
 | --- | --- | --- |
-| `codec` | JSON string | Closed enum: exactly `"web"` or `"json"`. It names the codec used for endpoint requests, responses, streams and codec-aware error payloads. It does **not** apply to discovery itself. Missing `codec` means the core plain-JSON base applies. If `codec` is present, non-string/empty/whitespace-only and any other string **MUST** be rejected by clients; servers **MUST NOT** advertise any other name in v1. |
+| `codec` | JSON string | Closed enum containing only `"web"`. It names the codec used for endpoint requests, responses, streams and codec-aware error payloads. It does **not** apply to discovery itself. Missing `codec` means the core plain-JSON base applies. If `codec` is present, non-string/empty/whitespace-only values are rejected with `Invalid TGP discovery document: codec must be a non-empty string`, and any string other than `"web"` (including `"json"`) is rejected with `Unsupported codec "<name>" (expected "web")`; servers **MUST NOT** advertise any other name in v1. |
 
 The `codec` field is the only discovery field added by this specification.
-Discovery remains minimal: no codec implementation, custom type/tag list,
-builtins registry, separate endpoint-type map or package version is included.
-Codec names, the seven `web` codec tags and codec behaviour are fixed by the
-protocol version rather than repeated in discovery.
+Other companion specifications may add fields such as the URL encoding
+specification's optional `get` (`"never" | "emptyOnly" | "urlEncoded"`); combined
+discovery may be `{ protocolVersion, get, codec, api }`. Discovery remains
+minimal: no codec implementation, custom type/tag list, builtins registry,
+separate endpoint-type map or package version is included. The only v1 codec
+name is `"web"`, its seven tags and behaviour are fixed by the protocol version
+rather than repeated in discovery.
 
 ### 2.2 Discovery validation and codec selection
 
@@ -95,42 +105,46 @@ When a client implementing this specification fetches discovery, it validates
 the optional `codec` field as part of discovery validation, in addition to the
 core envelope/top-level checks in
 [core §5.3](specification.md#53-client-discovery-validation). A client making a
-direct call without discovery may select `"web"` or `"json"` by configuration
-instead; discovery is not required for endpoint calls. Validation rules when
-discovery is fetched:
+direct call without discovery may select `"web"` by configuration or omit it for
+the plain-JSON base instead; discovery is not required for endpoint calls.
+Validation rules when discovery is fetched:
 
-1. If `codec` is **absent** from discovery, the client selects plain-JSON base
+1. If `codec` is **absent** from discovery, the client uses plain-JSON base
    behaviour (no codec); this is valid core discovery.
 2. If `codec` is present but not a string or is whitespace-only, reject with
    `Invalid TGP discovery document: codec must be a non-empty string`
    (reference message wording).
-3. If `codec` is present and not `"web"` or `"json"`, reject with
-   `Unsupported codec "<name>" (expected "web" or "json")` (reference message
+3. If `codec` is present and any string other than `"web"` (including `"json"`),
+   reject with `Unsupported codec "<name>" (expected "web")` (reference message
    wording).
 4. The validation order is `protocolVersion`, then `codec` when present, then
-   `api`.
+   `get` when present, then `api`. If `get` is present it **MUST** be exactly
+   `"never"`, `"emptyOnly"` or `"urlEncoded"`; otherwise reject with
+   `Invalid TGP discovery document: get must be "never", "emptyOnly" or "urlEncoded"`
+   (see [URL encoding specification](url-encoding.md#2-discovery-field-get)).
 
-The reference client supports both standard codec names and selects the
-advertised codec for discovery-driven endpoint calls; direct calls may select a
-configured codec without discovery. An empty string or whitespace-only value is
-never treated as the absent field. A client **MUST NOT** silently fall back to
-plain-JSON behaviour when a fetched `codec` value is present but invalid or
+The reference client supports the `"web"` codec name and selects it for
+discovery-driven endpoint calls; direct calls may select `"web"` or omit it for
+the plain-JSON base without discovery. An empty string or whitespace-only value
+is never treated as the absent field. A client **MUST NOT** silently fall back
+to plain-JSON behaviour when a fetched `codec` value is present but invalid or
 unsupported.
 
 ### 2.3 Server codec configuration and closed enum
 
-The server's endpoint codec is configured as a standard name (`"web"` by
-default, or `"json"` in the reference server) and the same name is advertised in
-discovery. Supplying any other codec name or a custom codec implementation
-**MUST** be rejected; the reference implementation rejects unsupported codec
-names/objects with `Unsupported codec "<name>" (expected "web" or "json")`
-before serving. The server **MUST** use the advertised codec for all endpoint
-calls and codec-aware error encoding. A core-only server does not accept a
-codec configuration and emits discovery without `codec`.
+The server's endpoint codec is configured as the only v1 codec name, `"web"`,
+when the extension is used (the reference standard preset uses `"web"` by
+default), and the same name is advertised in discovery. Supplying any other
+codec name (including `"json"`) or a custom codec implementation **MUST** be
+rejected; the reference implementation rejects unsupported codec names/objects
+with `Unsupported codec "<name>" (expected "web")` before serving. The server
+**MUST** use the advertised `web` codec for all endpoint calls and codec-aware
+error encoding. A core-only server does not accept a codec configuration and
+emits discovery without `codec`, using the plain-JSON base.
 
 ## 3. Codec model and application
 
-### 3.1 Codec interface and standard names
+### 3.1 Codec interface and the web codec name
 
 A codec is conceptually:
 
@@ -141,17 +155,18 @@ interface Codec {
 }
 ```
 
-TGP v1 standardizes exactly two codec names:
+TGP v1 standardizes exactly one codec name:
 
 | Name | Codec | Support requirement |
 | --- | --- | --- |
 | `"web"` | Strict envelope codec with seven fixed value tags (§5) | Every conforming client implementing the codec extension **MUST** support it; a server advertising it **MUST** implement these exact rules. |
-| `"json"` | Permissive identity codec for plain JSON (§4) | Every conforming client implementing the codec extension **MUST** support it; a server advertising it **MUST** implement identity behaviour. |
+
+The plain-JSON base is not a named codec; its behavior is defined in §4.
 
 ### 3.2 Application of the selected codec
 
-When a codec is active (advertised in discovery or configured for a direct
-call), the same selected codec applies
+When the `web` codec is active (advertised in discovery or configured for a
+direct call), the same selected codec applies
 symmetrically to:
 
 - query/mutation/stream argument arrays (`codec.encode(args)` on send /
@@ -162,33 +177,35 @@ symmetrically to:
   encoding with safe JSON fallback, §6);
 - not to discovery itself, which is always plain JSON.
 
-When no codec is active, none of these codec transformations apply; core
-plain-JSON serialization is used instead.
+When no codec is active, none of these codec transformations apply; the core
+plain-JSON base behavior in §4 is used instead.
 
 Custom codecs, custom wire types/tags and codec implementation overrides are
 **not protocol extensions** in v1 and belong to non-standard usage. The
-discovery `codec` field is a closed enum; `"web"` with extra tags or a renamed
-codec is not TGP v1. The reference implementation exposes custom codec/custom
-type APIs through its lower-level web transport/package exports, but the
-standard preset does not accept codec implementations or custom type lists and
-never advertises them. A TGP v1 API **MUST NOT** rely on custom tags or custom
-codecs for interoperability.
+discovery `codec` field is a closed enum containing only `"web"`; `"web"` with
+extra tags, `"json"`, or a renamed codec is not TGP v1. The reference
+implementation exposes custom codec/custom type APIs through its lower-level
+web transport/package exports, but the standard preset does not accept codec
+implementations or custom type lists and never advertises them. A TGP v1 API
+**MUST NOT** rely on custom tags or custom codecs for interoperability.
 
-## 4. JSON identity codec
+## 4. Plain-JSON base behavior
 
-The `json` codec is exactly the identity:
+Plain JSON is the core base protocol behavior when no codec is active
+(discovery omits `codec`, or a direct call omits a configured codec). TGP v1
+does **not** define a named `"json"` codec; `"plain JSON"` is not a value of the
+discovery `codec` field.
 
-- `encode(value)` returns `value` unchanged (same reference; no traversal,
-  no validation, no cycle/depth/node checking, no copying).
-- `decode(value)` returns `value` unchanged.
-- Its custom tag list is empty; it has no envelope and no metadata.
-- It is only safe for values representable as ordinary JSON.
+In base mode, endpoint argument arrays, results, stream items and error payloads
+are ordinary JSON values with no codec envelope or metadata:
 
-The JSON layer (`JSON.stringify` on send, `JSON.parse` on receive) does the
-actual transformation, with standard JavaScript JSON semantics. Consequences
-clients/servers must account for:
+- Send serializes with standard `JSON.stringify` and receive parses with
+  `JSON.parse`; there is no separate encode/decode traversal, validation,
+  cycle/depth/node checking or copying layer.
+- The JSON layer does the actual transformation, with standard JavaScript JSON
+  semantics. Consequences clients/servers must account for:
 
-| Application value | What plain JSON does | Result on `json` codec / risk |
+| Application value | What plain JSON does | Result in base mode / risk |
 | --- | --- | --- |
 | Plain string, finite number, boolean, `null`, arrays, plain objects | Preserved | Interoperable |
 | `undefined` as object property | Dropped by `JSON.stringify` | Property missing after decode; not round-trip safe. In an array, becomes `null`. |
@@ -201,12 +218,11 @@ clients/servers must account for:
 | Cyclic objects | `JSON.stringify` throws | Fails. |
 | `toJSON` methods | Invoked by JSON serialization | Changes wire value. |
 
-The `json` codec therefore passes values through JSON "as-is": it does not
-throw for non-JSON runtime types like `Map`, but those values lose their runtime
-type over the wire, potentially creating a client type mismatch with the
-discovered `ApiTree` type. TGP v1 servers **SHOULD** only expose values
-representable as JSON when advertising `"json"`. The server remains
-authoritative for schema validation.
+Plain JSON therefore passes values through JSON "as-is": it does not throw for
+non-JSON runtime types like `Map`, but those values lose their runtime type over
+the wire, potentially creating a client type mismatch with the discovered
+`ApiTree` type. TGP v1 servers **SHOULD** only expose values representable as
+JSON in base mode. The server remains authoritative for schema validation.
 
 ## 5. Web strict codec
 
@@ -459,7 +475,7 @@ On `encode`, the `web` codec runs a guard and strict traversal:
 **`CodecErreur` code catalog** (reference codec error vocabulary; rows marked
 non-standard arise only from custom codec configuration outside TGP v1):
 
-| Code | Meaning / when seen with standard codecs |
+| Code | Meaning / when seen with the `web` codec |
 | --- | --- |
 | `InvalidJsonValue` | A `json` payload/tree is not strictly JSON-safe, or encode input contains an unsupported runtime value or sparse-array hole. Includes optional `path`. |
 | `InvalidResult` | Malformed web envelope or metadata structure; missing `json`, bad `meta`, unsupported metadata `v`, invalid metadata node/values shape. |
@@ -515,11 +531,12 @@ payload encoded as event data.
 
 1. Read response text; attempt `JSON.parse`. If parsing fails, body is the raw
    text; message falls back to `HTTP error! status: <status>`, no `code`.
-2. If parsed JSON and the selected codec's `decode` succeeds with a non-
-   `undefined` value, use that decoded value as the error body; otherwise use
-   the raw parsed value. Field extraction is attempted from the decoded value,
-   falling back to the raw parsed value, taking non-empty string `message` /
-   `code` fields. Decode errors are caught and leave the raw parsed value.
+2. If parsed JSON and the `web` codec is active and its `decode` succeeds with
+   a non-`undefined` value, use that decoded value as the error body; otherwise
+   use the raw parsed value (in plain-JSON base mode no decode is applied).
+   Field extraction is attempted from the decoded value, falling back to the raw
+   parsed value, taking non-empty string `message` / `code` fields. Decode
+   errors are caught and leave the raw parsed value.
 3. Construct a transport error with `message` (extracted `message` or
    `HTTP error! status: <status>`), `status`, `statusText`, optional `code`,
    `body` (decoded value or raw text/JSON) and the `Response` object.
@@ -540,7 +557,7 @@ wire representation. The active codec determines the wire representation from
 runtime values. The standard preset defines twelve schema builtin names (plus
 the runtime `undefined` tag, which is not a schema builtin):
 
-| Builtin name | Role / schema meaning | `web` wire representation | `json` wire representation |
+| Builtin name | Role / schema meaning | `web` wire representation | Plain-JSON base representation |
 | --- | --- | --- | --- |
 | `Date` | JavaScript `Date` | Tag `date` (§5.3) | Ordinary JSON serialization (ISO string via `toJSON`; runtime `Date` lost) |
 | `BigInt` | JavaScript `bigint` | Tag `bigint` (§5.3) | `JSON.stringify` throws / not representable |
@@ -551,8 +568,8 @@ the runtime `undefined` tag, which is not a schema builtin):
 
 Standard builtins are validation-only: `Date`, `BigInt`, `URL`, `RegExp` and
 Temporal builtins validate runtime instances. Wire encoding is still performed
-solely by the selected codec based on runtime values. When no codec is
-active, core plain-JSON serialization applies
+solely by the active `web` codec based on runtime values. When no codec is
+active, plain-JSON base serialization applies
 ([core §7.2](specification.md#72-standard-builtins)).
 
 ## 8. Codec conformance checklist
@@ -567,27 +584,30 @@ checklists in
 
 A conforming TGP v1 server implementing the codec extension:
 
-- **MUST** advertise `codec` as exactly `"web"` or `"json"` in the plain-JSON
-  discovery document, emitting exactly the three fields `protocolVersion`,
-  `codec` and `api`; it **MUST NOT** advertise any other codec name.
+- **MUST** advertise `codec` as exactly `"web"` in the plain-JSON discovery
+  document. A codec-only server emits `protocolVersion`, `codec` and `api`; a
+  server also implementing the URL encoding extension may additionally emit its
+  optional `get` field per that specification. It **MUST NOT** advertise any
+  other codec name, including `"json"`.
 - **MUST** reject attempts to configure/serve a codec outside this closed enum
-  before serving, and **MUST** use the advertised codec consistently for
-  argument arrays, results, stream items and codec-aware error payloads.
+  (including `"json"`) before serving, and **MUST** use the advertised `web`
+  codec consistently for argument arrays, results, stream items and codec-aware
+  error payloads.
 - **MUST** keep discovery itself plain JSON and independent of the endpoint
   codec; discovery **MUST NOT** be codec-wrapped.
-- **MUST** implement the exact `"json"` identity codec or `"web"` strict codec
-  rules for the advertised name, including `web` envelope/metadata validation,
-  the seven fixed tags, strict rejection of unsupported runtime values, and
-  configurable `maxDepth`/`maxNodes` limits.
-- **MUST** encode error payloads with the selected codec and safe JSON fallback
+- **MUST** implement the exact `"web"` strict codec rules, including envelope/
+  metadata validation, the seven fixed tags, strict rejection of unsupported
+  runtime values, and configurable `maxDepth`/`maxNodes` limits. The plain-JSON
+  base behavior remains defined by §4 and is not advertised as a codec.
+- **MUST** encode error payloads with the `web` codec and safe JSON fallback
   as in §6.1 (never fail to produce an error body), while discovery errors
   remain plain JSON.
 - **MUST NOT** emit custom codec tags/custom codec names or promise
-  serialization for custom builtins in v1; `"web"` with extra tags or a renamed
-  codec is not TGP v1.
+  serialization for custom builtins in v1; `"web"` with extra tags, `"json"`,
+  or a renamed codec is not TGP v1.
 - If the [URL encoding specification](url-encoding.md) is also implemented,
-  **MUST** apply the advertised codec when encoding/decoding GET query arguments
-  and satisfy its conformance checklist.
+  **MUST** apply the advertised `web` codec when encoding/decoding AQF GET query
+  arguments in `urlEncoded` mode and satisfy its conformance checklist.
 
 ### 8.2 Client conformance checklist
 
@@ -597,19 +617,26 @@ A conforming TGP v1 client implementing the codec extension:
   before a direct endpoint call. When fetching discovery, it **MUST** parse it
   as plain JSON, validate `protocolVersion` and top-level fields per core, and
   validate optional `codec`: absence selects plain-JSON base behaviour; if
-  present it **MUST** be a non-empty string equal to `"web"` or `"json"`, and
-  non-string/empty/other values **MUST** be rejected. It is not required to
-  validate `api` nodes or schema details.
-- **MUST** support both standard codecs, select the codec advertised by
-  discovery for discovery-driven calls or the configured codec for direct calls,
-  and use it for all endpoint values and codec-aware error payloads; discovery
-  is always parsed as plain JSON.
-- **MUST** encode the arguments array once with the active codec, send it as
-  JSON text in POST bodies (or AQF GET query only under the URL encoding
-  specification), parse JSON endpoint responses with the active codec, and
-  decode SSE item/error data with the active codec.
-- **MUST** handle HTTP error responses by decoding with the active codec when
-  possible and safely falling back to raw parsed/plain JSON `{ message, code? }`
+  present non-string/empty values **MUST** be rejected with
+  `Invalid TGP discovery document: codec must be a non-empty string`, and any
+  string other than `"web"` (including `"json"`) **MUST** be rejected with
+  `Unsupported codec "<name>" (expected "web")`. It **MUST** also validate
+  optional `get` per the [URL encoding specification](url-encoding.md#2-discovery-field-get)
+  between `codec` and `api`; validation order is `protocolVersion`, then
+  `codec` when present, then `get` when present, then `api`. It is not required
+  to validate `api` nodes or schema details.
+- **MUST** support the `"web"` codec, select the codec advertised by discovery
+  for discovery-driven calls or the configured `"web"` codec for direct calls,
+  and use it for all endpoint values and codec-aware error payloads; omitting
+  the codec uses the plain-JSON base, and discovery is always parsed as plain
+  JSON.
+- **MUST** encode the arguments array once with the active `web` codec (or use
+  plain JSON in base mode), send it as JSON text in POST bodies (or the GET form
+  allowed by the URL encoding specification and its advertised `get` mode),
+  parse JSON endpoint responses with the active encoding, and decode SSE item/
+  error data with the active encoding.
+- **MUST** handle HTTP error responses by decoding with the `web` codec when
+  active and safely falling back to raw parsed/plain JSON `{ message, code? }`
   extraction; **SHOULD** surface transport status, message, optional code and
   body. For streams, distinguish pre-stream HTTP status errors from SSE `error`
   events as specified in core and §6.2.
@@ -649,19 +676,22 @@ standard preset:
 
 | Codec concept | Reference implementation location/behavior |
 | --- | --- |
-| JSON codec | `src/codecs/json/mod.ts` |
+| Plain-JSON base behavior | Ordinary JSON serialization is core base behavior, not a TGP v1 named codec; the reference implementation's lower-level `src/codecs/json/mod.ts` helper is not advertised as a TGP v1 codec name |
 | Web codec and tags | `src/codecs/web/mod.ts`, `src/codecs/web/customTypes.ts`, `src/codecs/zenjson/{mod,guard,errors}.ts` (zenjson envelope/metadata engine), `node_modules @dldc/zenjson` |
 | Standard preset codec/builtins wiring | `src/standard/codecs.ts` (`standardBuiltins` alias from `webBuiltins`), `src/transports/web/builtins.ts` |
 | Codec limits/defaults | `src/codecs/zenjson/guard.ts`, `src/transports/web/constants.ts` (shared transport defaults; AQF details are in the [URL encoding specification](url-encoding.md#appendix-a-url-encoding-reference-implementation-note)) |
 | Codec-aware errors | `src/transports/core/errors.ts`, `src/transports/web/server.ts`, `src/transports/web/client.ts` (error encoding/decoding with codec/fallback) |
 
 Reference-implementation defaults and configurable knobs noted in this
-specification (default codec `"web"`; web codec depth/nodes `128`/`100000`;
-leniency toward missing request `Content-Type`; reference error message wording
-where quoted; alternate `"-0"` number token acceptance; `url` decode
-normalization) are current `ts-api` behavior. They are subject to change as the
-protocol standard matures; implementations should rely on the normative
-requirements and watch for protocol-version changes.
+specification (reference default codec `"web"`; web codec depth/nodes
+`128`/`100000`; leniency toward missing request `Content-Type`; reference error
+message wording where quoted; alternate `"-0"` number token acceptance; `url`
+decode normalization) are current `ts-api` behavior. The TGP v1 codec extension
+standardizes only the `"web"` codec name; plain JSON is core base behavior, and
+the optional `get` discovery field belongs to the URL encoding companion. These
+reference details are subject to change as the protocol standard matures;
+implementations should rely on the normative requirements and watch for
+protocol-version changes.
 
 Non-standard ts-api features deliberately **outside** TGP v1: custom codec/
 custom type extension APIs (`defineCustomType`, `customTypes`, `allowTags`,

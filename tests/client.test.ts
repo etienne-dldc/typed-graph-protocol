@@ -3,8 +3,8 @@ import { Temporal } from "temporal-polyfill";
 import fixture from "./fixtures/discovery-v1.json";
 import baseFixture from "./fixtures/discovery-v1-base.json";
 import { createTGPClient, TransportError } from "typed-graph-protocol/client";
-import { CodecErreur, webCodec } from "typed-graph-protocol/codec/web";
-import { jsonCodec } from "typed-graph-protocol/codec/json";
+import { CodecErreur, webCodecDecode, webCodecEncode } from "typed-graph-protocol/codec/web";
+import type { TGPGetMode } from "typed-graph-protocol/discovery";
 import { parseJsonURL, stringifyJsonURL } from "typed-graph-protocol/url";
 import { assertEquals, assertRejects, assertStringIncludes } from "./utils/assert.ts";
 
@@ -19,11 +19,21 @@ interface RecordedRequest {
 }
 
 function makeDocument(
-  codec: "web" | "json" = "web",
+  codec: "web" | "plain" = "web",
   helloType: string | null | undefined = "query",
+  get: TGPGetMode | "omit" = "urlEncoded",
 ): any {
   const doc = JSON.parse(JSON.stringify(fixture)) as any;
-  doc.codec = codec;
+  if (codec === "plain") {
+    delete doc.codec;
+  } else {
+    doc.codec = codec;
+  }
+  if (get === "omit") {
+    delete doc.get;
+  } else {
+    doc.get = get;
+  }
   const hello = doc.api.entries[0].children[0];
   if (helloType === null) {
     delete hello.type;
@@ -51,7 +61,7 @@ function record(input: string | URL | Request, init?: RequestInit): RecordedRequ
 }
 
 function envelopeResponse(value: unknown, status = 200, statusText?: string): Response {
-  return new Response(JSON.stringify(webCodec.encode(value)), {
+  return new Response(JSON.stringify(webCodecEncode(value)), {
     status,
     statusText,
     headers: { "Content-Type": "application/json" },
@@ -148,7 +158,7 @@ describe("TGP client discovery lifecycle", () => {
           return Response.json(fixture);
         }
         const encoded = parseJsonURL(new URL(req.url).search);
-        const args = webCodec.decode(encoded) as string[];
+        const args = webCodecDecode(encoded) as string[];
         return envelopeResponse(`Hello ${args[0]}`);
       },
       async (calls) => {
@@ -214,18 +224,21 @@ describe("TGP client discovery lifecycle", () => {
         if (isDiscoveryUrl(req.url)) {
           discoveryRequests += 1;
           return Response.json(
-            phase === "initial" ? makeDocument("json", "query") : makeDocument("web", "mutation"),
+            phase === "initial"
+              ? makeDocument("plain", "query", "urlEncoded")
+              : makeDocument("web", "mutation", "never"),
           );
         }
-        return phase === "initial" ? jsonResponse("json-ok") : envelopeResponse("web-ok");
+        return phase === "initial" ? jsonResponse("plain-ok") : envelopeResponse("web-ok");
       },
       async (calls) => {
         const client = createTGPClient(BASE);
         const initial = await client.getDiscovery();
-        assertEquals(initial.codec, "json");
+        assertEquals(initial.codec, undefined);
+        assertEquals(Object.hasOwn(initial, "codec"), false);
         assertEquals(discoveryRequests, 1);
 
-        assertEquals(await client.exec<string>(["Graph", "hello"], ["x"]), "json-ok");
+        assertEquals(await client.exec<string>(["Graph", "hello"], ["x"]), "plain-ok");
         let last = calls[calls.length - 1];
         assertEquals(last.method, "GET");
 
@@ -241,7 +254,7 @@ describe("TGP client discovery lifecycle", () => {
         assertEquals(await client.exec<string>(["Graph", "hello"], ["x"]), "web-ok");
         last = calls[calls.length - 1];
         assertEquals(last.method, "POST");
-        assertEquals(last.body, JSON.stringify(webCodec.encode(["x"])));
+        assertEquals(last.body, JSON.stringify(webCodecEncode(["x"])));
 
         assertEquals(await client.getDiscovery(), refreshed);
         assertEquals(discoveryRequests, 2);
@@ -284,14 +297,14 @@ describe("TGP client discovery lifecycle", () => {
 });
 
 describe("client query and mutation transport", () => {
-  test("base discovery without codec defaults to jsonCodec identity for queries, mutations and streams", async () => {
+  test("base discovery without codec or get uses plain JSON and POST for queries, mutations and streams", async () => {
     await withMockFetch(
       (input, init) => {
         const req = record(input, init);
         if (isDiscoveryUrl(req.url)) return Response.json(baseFixture);
         const parsed = new URL(req.url);
         if (parsed.pathname === "/api/Graph.hello") {
-          const args = parseJsonURL(parsed.search) as unknown[];
+          const args = JSON.parse(req.body!) as unknown[];
           return jsonResponse({ greeting: `Hi ${String(args[0])}` });
         }
         if (parsed.pathname === "/api/Graph.setName") {
@@ -308,11 +321,16 @@ describe("client query and mutation transport", () => {
         const discovery = await client.getDiscovery();
         assertEquals(discovery.codec, undefined);
         assertEquals(Object.hasOwn(discovery, "codec"), false);
+        assertEquals(discovery.get, undefined);
+        assertEquals(Object.hasOwn(discovery, "get"), false);
 
         assertEquals(await client.exec(["Graph", "hello"], ["Ada"]), { greeting: "Hi Ada" });
         let last = calls[calls.length - 1];
-        assertEquals(last.method, "GET");
-        assertEquals(last.url, `${BASE}/Graph.hello?${stringifyJsonURL(["Ada"])}`);
+        assertEquals(last.method, "POST");
+        assertEquals(last.url, `${BASE}/Graph.hello`);
+        assertEquals(new URL(last.url).search, "");
+        assertEquals(last.body, JSON.stringify(["Ada"]));
+        assertEquals(last.headers.get("content-type"), "application/json");
 
         assertEquals(await client.exec(["Graph", "setName"], ["keep"]), true);
         last = calls[calls.length - 1];
@@ -329,28 +347,109 @@ describe("client query and mutation transport", () => {
     );
   });
 
-  test("urlEncoding false forces query endpoints to POST directly for base discovery without GET", async () => {
+  test("explicit get never forces query endpoints to POST with encoded args and ignores the direct get option", async () => {
     const args = ["Ada", 10];
     await withMockFetch(
       (input, init) => {
         const req = record(input, init);
-        if (isDiscoveryUrl(req.url)) return Response.json(baseFixture);
-        return jsonResponse({ greeting: "Hi Ada" });
+        if (isDiscoveryUrl(req.url)) {
+          return Response.json(makeDocument("web", "query", "never"));
+        }
+        return envelopeResponse({ greeting: "Hi Ada" });
       },
       async (calls) => {
-        const client = createTGPClient(BASE, { urlEncoding: false });
+        const client = createTGPClient(BASE, { get: "urlEncoded" });
         assertEquals(await client.exec(["Graph", "hello"], args), { greeting: "Hi Ada" });
+        assertEquals(await client.query(["Graph", "hello"], args), { greeting: "Hi Ada" });
 
-        assertEquals(calls.length, 2);
+        assertEquals(calls.length, 3);
         assertEquals(calls[0].method, "GET");
         const endpointCalls = calls.filter((call) => !isDiscoveryUrl(call.url));
-        assertEquals(endpointCalls.length, 1);
-        const endpointCall = endpointCalls[0];
-        assertEquals(endpointCall.method, "POST");
-        assertEquals(endpointCall.url, `${BASE}/Graph.hello`);
-        assertEquals(new URL(endpointCall.url).search, "");
-        assertEquals(endpointCall.body, JSON.stringify(args));
-        assertEquals(endpointCall.headers.get("content-type"), "application/json");
+        assertEquals(endpointCalls.length, 2);
+        for (const endpointCall of endpointCalls) {
+          assertEquals(endpointCall.method, "POST");
+          assertEquals(endpointCall.url, `${BASE}/Graph.hello`);
+          assertEquals(new URL(endpointCall.url).search, "");
+          assertEquals(endpointCall.body, JSON.stringify(webCodecEncode(args)));
+          assertEquals(endpointCall.headers.get("content-type"), "application/json");
+        }
+      },
+    );
+  });
+
+  test("emptyOnly GETs bare endpoint only for zero args and POSTs encoded args otherwise while keeping headers", async () => {
+    const nonEmptyArgs = ["Ada", 10];
+    await withMockFetch(
+      (input, init) => {
+        const req = record(input, init);
+        if (isDiscoveryUrl(req.url)) {
+          return Response.json(makeDocument("web", "query", "emptyOnly"));
+        }
+        const parsed = new URL(req.url);
+        if (req.method === "GET") {
+          assertEquals(parsed.search, "");
+          return envelopeResponse("empty-get");
+        }
+        const args = webCodecDecode(JSON.parse(req.body!)) as unknown[];
+        return envelopeResponse(args.length === 0 ? ["empty-post"] : ["post"]);
+      },
+      async (calls) => {
+        const controller = new AbortController();
+        const client = createTGPClient(BASE, { get: "never" });
+        assertEquals(
+          await client.exec(["Graph", "hello"], [], {
+            headers: { Authorization: "Bearer secret" },
+            signal: controller.signal,
+          }),
+          "empty-get",
+        );
+        let last = calls[calls.length - 1];
+        assertEquals(last.method, "GET");
+        assertEquals(last.url, `${BASE}/Graph.hello`);
+        assertEquals(new URL(last.url).search, "");
+        assertEquals(last.body, undefined);
+        assertEquals(last.headers.get("content-type"), "application/json");
+        assertEquals(last.headers.get("authorization"), "Bearer secret");
+        assertEquals(last.init?.signal, controller.signal);
+
+        assertEquals(await client.exec(["Graph", "hello"], nonEmptyArgs), ["post"]);
+        last = calls[calls.length - 1];
+        assertEquals(last.method, "POST");
+        assertEquals(last.url, `${BASE}/Graph.hello`);
+        assertEquals(last.body, JSON.stringify(webCodecEncode(nonEmptyArgs)));
+        assertEquals(last.headers.get("content-type"), "application/json");
+
+        const explicitEmptyArgs = await client.exec(["Graph", "hello"], []);
+        assertEquals(explicitEmptyArgs, "empty-get");
+        last = calls[calls.length - 1];
+        assertEquals(last.method, "GET");
+        assertEquals(last.url, `${BASE}/Graph.hello`);
+      },
+    );
+  });
+
+  test("discovery get mode takes precedence over the direct get option for exec and cached direct queries", async () => {
+    const args = ["Ada"];
+    await withMockFetch(
+      (input, init) => {
+        const req = record(input, init);
+        if (isDiscoveryUrl(req.url)) {
+          return Response.json(makeDocument("web", "query", "urlEncoded"));
+        }
+        return envelopeResponse("ok");
+      },
+      async (calls) => {
+        const client = createTGPClient(BASE, { get: "never" });
+        assertEquals(await client.exec(["Graph", "hello"], args), "ok");
+        assertEquals(calls[calls.length - 1].method, "GET");
+        assertEquals(
+          calls[calls.length - 1].url,
+          `${BASE}/Graph.hello?${stringifyJsonURL(webCodecEncode(args))}`,
+        );
+
+        assertEquals(await client.query(["Graph", "hello"], args), "ok");
+        assertEquals(calls[calls.length - 1].method, "GET");
+        assertEquals(calls.length, 3);
       },
     );
   });
@@ -385,7 +484,7 @@ describe("client query and mutation transport", () => {
         assertEquals(endpointCall.method, "GET");
         assertEquals(
           endpointCall.url,
-          `${BASE}/Graph.hello?${stringifyJsonURL(webCodec.encode(args))}`,
+          `${BASE}/Graph.hello?${stringifyJsonURL(webCodecEncode(args))}`,
         );
         assertEquals(endpointCall.body, undefined);
         assertEquals(endpointCall.headers.get("content-type"), "application/json");
@@ -409,7 +508,7 @@ describe("client query and mutation transport", () => {
         const endpointCall = calls[calls.length - 1];
         assertEquals(endpointCall.method, "POST");
         assertEquals(endpointCall.url, `${BASE}/Graph.hello`);
-        assertEquals(endpointCall.body, JSON.stringify(webCodec.encode(["keep"])));
+        assertEquals(endpointCall.body, JSON.stringify(webCodecEncode(["keep"])));
         assertEquals(endpointCall.headers.get("content-type"), "application/json");
       },
     );
@@ -430,13 +529,13 @@ describe("client query and mutation transport", () => {
         const endpointCall = calls[calls.length - 1];
         assertEquals(endpointCall.method, "POST");
         assertEquals(endpointCall.url, `${BASE}/Graph.hello`);
-        assertEquals(endpointCall.body, JSON.stringify(webCodec.encode(args)));
+        assertEquals(endpointCall.body, JSON.stringify(webCodecEncode(args)));
         assertEquals(endpointCall.headers.get("content-type"), "application/json");
       },
     );
   });
 
-  test("query self-check falls back to POST for lossy json-codec values", async () => {
+  test("query self-check falls back to POST for lossy plain JSON values", async () => {
     for (const [args, expectedBody] of [
       [[-0], "[0]"],
       [[Number.NaN], "[null]"],
@@ -444,7 +543,9 @@ describe("client query and mutation transport", () => {
       await withMockFetch(
         (input, init) => {
           const req = record(input, init);
-          if (isDiscoveryUrl(req.url)) return Response.json(makeDocument("json", "query"));
+          if (isDiscoveryUrl(req.url)) {
+            return Response.json(makeDocument("plain", "query", "urlEncoded"));
+          }
           return jsonResponse("ok");
         },
         async (calls) => {
@@ -454,7 +555,7 @@ describe("client query and mutation transport", () => {
           assertEquals(endpointCall.method, "POST");
           assertEquals(endpointCall.url, `${BASE}/Graph.hello`);
           assertEquals(endpointCall.body, expectedBody);
-          assertEquals(jsonCodec.decode(JSON.parse(endpointCall.body!)), JSON.parse(expectedBody));
+          assertEquals(JSON.stringify(JSON.parse(endpointCall.body!)), expectedBody);
         },
       );
     }
@@ -494,7 +595,7 @@ describe("client query and mutation transport", () => {
     }
   });
 
-  test("client resolves web codec maxDepth/maxNodes/temporal options and json ignores them", async () => {
+  test("client resolves web codec maxDepth/maxNodes/temporal options and plain JSON ignores them", async () => {
     const deepResult = { a: { b: { c: "ok" } } };
     await withMockFetch(
       (input, init) => {
@@ -540,7 +641,9 @@ describe("client query and mutation transport", () => {
     await withMockFetch(
       (input, init) => {
         const req = record(input, init);
-        if (isDiscoveryUrl(req.url)) return Response.json(makeDocument("json", "query"));
+        if (isDiscoveryUrl(req.url)) {
+          return Response.json(makeDocument("plain", "query", "urlEncoded"));
+        }
         return jsonResponse(deepResult);
       },
       async () => {
@@ -618,14 +721,15 @@ describe("client query and mutation transport", () => {
 });
 
 describe("client direct calls without discovery", () => {
-  test("direct query and mutation use jsonCodec by default with zero discovery requests", async () => {
+  test("direct query and mutation use plain JSON POST by default with zero discovery requests", async () => {
     const args = ["Ada", 10];
     await withMockFetch(
       (input, init) => {
         const req = record(input, init);
         if (isDiscoveryUrl(req.url)) throw new Error("unexpected discovery request");
-        if (req.url.startsWith(`${BASE}/Graph.hello?`)) {
-          assertEquals(parseJsonURL(new URL(req.url).search), args);
+        if (req.url === `${BASE}/Graph.hello`) {
+          assertEquals(req.method, "POST");
+          assertEquals(JSON.parse(req.body!), args);
           return jsonResponse({ greeting: "Hi Ada" });
         }
         if (req.url === `${BASE}/Graph.setName`) {
@@ -643,8 +747,11 @@ describe("client direct calls without discovery", () => {
           calls.some((call) => isDiscoveryUrl(call.url)),
           false,
         );
-        assertEquals(calls[0].method, "GET");
-        assertEquals(calls[0].url, `${BASE}/Graph.hello?${stringifyJsonURL(args)}`);
+        assertEquals(calls[0].method, "POST");
+        assertEquals(calls[0].url, `${BASE}/Graph.hello`);
+        assertEquals(new URL(calls[0].url).search, "");
+        assertEquals(calls[0].body, JSON.stringify(args));
+        assertEquals(calls[0].headers.get("content-type"), "application/json");
         assertEquals(calls[1].method, "POST");
         assertEquals(calls[1].url, `${BASE}/Graph.setName`);
         assertEquals(calls[1].body, JSON.stringify(args));
@@ -653,7 +760,7 @@ describe("client direct calls without discovery", () => {
     );
   });
 
-  test("direct query honors urlEncoding false and posts plain JSON args without discovery", async () => {
+  test("direct query honors explicit get never, emptyOnly and urlEncoded without discovery", async () => {
     const args = ["Ada", 10];
     await withMockFetch(
       (input, init) => {
@@ -662,13 +769,38 @@ describe("client direct calls without discovery", () => {
         return jsonResponse({ ok: true });
       },
       async (calls) => {
-        const client = createTGPClient(BASE, { urlEncoding: false });
-        assertEquals(await client.query(["Graph", "hello"], args), { ok: true });
+        const neverClient = createTGPClient(BASE, { get: "never" });
+        assertEquals(await neverClient.query(["Graph", "hello"], args), { ok: true });
         assertEquals(calls.length, 1);
         assertEquals(calls[0].method, "POST");
         assertEquals(calls[0].url, `${BASE}/Graph.hello`);
-        assertEquals(new URL(calls[0].url).search, "");
         assertEquals(calls[0].body, JSON.stringify(args));
+
+        const urlEncodedClient = createTGPClient(BASE, { get: "urlEncoded" });
+        assertEquals(await urlEncodedClient.query(["Graph", "hello"], args), { ok: true });
+        assertEquals(calls.length, 2);
+        assertEquals(calls[1].method, "GET");
+        assertEquals(calls[1].url, `${BASE}/Graph.hello?${stringifyJsonURL(args)}`);
+        assertEquals(calls[1].body, undefined);
+        assertEquals(calls[1].headers.get("content-type"), "application/json");
+
+        const emptyOnlyClient = createTGPClient(BASE, { get: "emptyOnly" });
+        assertEquals(await emptyOnlyClient.query(["Graph", "hello"], []), { ok: true });
+        assertEquals(calls.length, 3);
+        assertEquals(calls[2].method, "GET");
+        assertEquals(calls[2].url, `${BASE}/Graph.hello`);
+        assertEquals(new URL(calls[2].url).search, "");
+        assertEquals(calls[2].body, undefined);
+
+        assertEquals(await emptyOnlyClient.query(["Graph", "hello"], args), { ok: true });
+        assertEquals(calls.length, 4);
+        assertEquals(calls[3].method, "POST");
+        assertEquals(calls[3].url, `${BASE}/Graph.hello`);
+        assertEquals(calls[3].body, JSON.stringify(args));
+        assertEquals(
+          calls.some((call) => isDiscoveryUrl(call.url)),
+          false,
+        );
       },
     );
   });
@@ -685,14 +817,14 @@ describe("client direct calls without discovery", () => {
         if (pathname === "/api/Graph.setName") return envelopeResponse(true);
         if (pathname === "/api/Graph.ticks") {
           return sseResponse(
-            `data: ${JSON.stringify(webCodec.encode(date))}\n\n` +
-              `event: message\ndata: ${JSON.stringify(webCodec.encode("second"))}\n\n`,
+            `data: ${JSON.stringify(webCodecEncode(date))}\n\n` +
+              `event: message\ndata: ${JSON.stringify(webCodecEncode("second"))}\n\n`,
           );
         }
         throw new Error(`unexpected request ${req.url}`);
       },
       async (calls) => {
-        const client = createTGPClient(BASE, { codec: "web" });
+        const client = createTGPClient(BASE, { codec: "web", get: "urlEncoded" });
         const queryResult = await client.query<Date>(["Graph", "hello"], args);
         assertEquals(queryResult instanceof Date, true);
         assertEquals(queryResult.toISOString(), date.toISOString());
@@ -709,16 +841,13 @@ describe("client direct calls without discovery", () => {
           false,
         );
         assertEquals(calls[0].method, "GET");
-        assertEquals(
-          calls[0].url,
-          `${BASE}/Graph.hello?${stringifyJsonURL(webCodec.encode(args))}`,
-        );
+        assertEquals(calls[0].url, `${BASE}/Graph.hello?${stringifyJsonURL(webCodecEncode(args))}`);
         assertEquals(calls[1].method, "POST");
         assertEquals(calls[1].url, `${BASE}/Graph.setName`);
-        assertEquals(calls[1].body, JSON.stringify(webCodec.encode(args)));
+        assertEquals(calls[1].body, JSON.stringify(webCodecEncode(args)));
         assertEquals(calls[2].method, "POST");
         assertEquals(calls[2].url, `${BASE}/Graph.ticks`);
-        assertEquals(calls[2].body, JSON.stringify(webCodec.encode(args)));
+        assertEquals(calls[2].body, JSON.stringify(webCodecEncode(args)));
         assertEquals(calls[2].headers.get("accept"), "text/event-stream");
       },
     );
@@ -781,7 +910,7 @@ describe("client direct calls without discovery", () => {
         }
         const parsed = new URL(req.url);
         if (parsed.pathname === "/api/Graph.hello") {
-          return sseResponse(`data: ${JSON.stringify(webCodec.encode(streamedDate))}\n\n`);
+          return sseResponse(`data: ${JSON.stringify(webCodecEncode(streamedDate))}\n\n`);
         }
         if (parsed.pathname === "/api/Graph.ticks") return envelopeResponse("query-result");
         if (parsed.pathname === "/api/Graph.missing") return envelopeResponse(true);
@@ -803,35 +932,37 @@ describe("client direct calls without discovery", () => {
         assertEquals(discoveryRequests, 1);
         assertEquals(calls.length, 4);
         assertEquals(calls[1].method, "POST");
-        assertEquals(calls[1].body, JSON.stringify(webCodec.encode(["x"])));
+        assertEquals(calls[1].body, JSON.stringify(webCodecEncode(["x"])));
         assertEquals(calls[2].method, "GET");
         assertEquals(calls[3].method, "POST");
-        assertEquals(calls[3].body, JSON.stringify(webCodec.encode(["x"])));
+        assertEquals(calls[3].body, JSON.stringify(webCodecEncode(["x"])));
       },
     );
   });
 
-  test("an explicit codec option overrides the cached discovery codec for direct calls", async () => {
+  test("an explicit codec option overrides the cached discovery codec while using its cached get mode", async () => {
     let discoveryRequests = 0;
     await withMockFetch(
       (input, init) => {
         const req = record(input, init);
         if (isDiscoveryUrl(req.url)) {
           discoveryRequests += 1;
-          return Response.json(fixture);
+          return Response.json(makeDocument("plain", "query", "emptyOnly"));
         }
-        return jsonResponse("plain-json");
+        return envelopeResponse("web-ok");
       },
       async (calls) => {
-        const client = createTGPClient(BASE, { codec: "json" });
+        const client = createTGPClient(BASE, { codec: "web", get: "never" });
         await client.getDiscovery();
         assertEquals(discoveryRequests, 1);
 
-        assertEquals(await client.query(["Graph", "hello"], ["x"]), "plain-json");
+        assertEquals(await client.query(["Graph", "hello"], []), "web-ok");
         assertEquals(discoveryRequests, 1);
         assertEquals(calls.length, 2);
         assertEquals(calls[1].method, "GET");
-        assertEquals(calls[1].url, `${BASE}/Graph.hello?${stringifyJsonURL(["x"])}`);
+        assertEquals(calls[1].url, `${BASE}/Graph.hello`);
+        assertEquals(new URL(calls[1].url).search, "");
+        assertEquals(calls[1].body, undefined);
       },
     );
   });
@@ -848,8 +979,8 @@ describe("client discovery refetch after 4xx", () => {
           discoveryRequests += 1;
           return Response.json(
             discoveryRequests === 1
-              ? makeDocument("json", "query")
-              : makeDocument("web", "mutation"),
+              ? makeDocument("plain", "query", "urlEncoded")
+              : makeDocument("web", "mutation", "never"),
           );
         }
         endpointRequests += 1;
@@ -882,7 +1013,57 @@ describe("client discovery refetch after 4xx", () => {
         const endpointCall = calls[3];
         assertEquals(endpointCall.method, "POST");
         assertEquals(endpointCall.url, `${BASE}/Graph.hello`);
-        assertEquals(endpointCall.body, JSON.stringify(webCodec.encode(["y"])));
+        assertEquals(endpointCall.body, JSON.stringify(webCodecEncode(["y"])));
+      },
+    );
+  });
+
+  test("4xx refresh updates the cached get mode for subsequent direct and exec queries", async () => {
+    let discoveryRequests = 0;
+    let endpointRequests = 0;
+    await withMockFetch(
+      (input, init) => {
+        const req = record(input, init);
+        if (isDiscoveryUrl(req.url)) {
+          discoveryRequests += 1;
+          return Response.json(
+            makeDocument("web", "query", discoveryRequests === 1 ? "never" : "urlEncoded"),
+          );
+        }
+        endpointRequests += 1;
+        if (endpointRequests === 1) {
+          return jsonResponse({ message: "stale endpoint" }, 404, "Not Found");
+        }
+        return envelopeResponse("updated");
+      },
+      async (calls) => {
+        const client = createTGPClient(BASE);
+        await assertRejects<TransportError>(
+          () => client.exec(["Graph", "hello"], ["x"]),
+          TransportError,
+        );
+        assertEquals(discoveryRequests, 2);
+        assertEquals(endpointRequests, 1);
+        assertEquals(calls.length, 3);
+        assertEquals(calls[1].method, "POST");
+        assertEquals(calls[1].url, `${BASE}/Graph.hello`);
+        assertEquals(calls[1].body, JSON.stringify(webCodecEncode(["x"])));
+
+        assertEquals(await client.query(["Graph", "hello"], ["y"]), "updated");
+        assertEquals(calls[3].method, "GET");
+        assertEquals(
+          calls[3].url,
+          `${BASE}/Graph.hello?${stringifyJsonURL(webCodecEncode(["y"]))}`,
+        );
+
+        assertEquals(await client.exec(["Graph", "hello"], ["z"]), "updated");
+        assertEquals(calls[4].method, "GET");
+        assertEquals(
+          calls[4].url,
+          `${BASE}/Graph.hello?${stringifyJsonURL(webCodecEncode(["z"]))}`,
+        );
+        assertEquals(discoveryRequests, 2);
+        assertEquals(endpointRequests, 3);
       },
     );
   });
@@ -898,7 +1079,7 @@ describe("client discovery refetch after 4xx", () => {
     }[] = [
       {
         label: "query",
-        doc: makeDocument("json", "query"),
+        doc: makeDocument("plain", "query", "urlEncoded"),
         firstStatus: 400,
         firstMessage: "query stale",
         loadFirst: false,
@@ -906,7 +1087,7 @@ describe("client discovery refetch after 4xx", () => {
       },
       {
         label: "mutation",
-        doc: makeDocument("json", "mutation"),
+        doc: makeDocument("plain", "mutation", "never"),
         firstStatus: 403,
         firstMessage: "mutation stale",
         loadFirst: false,
@@ -914,7 +1095,7 @@ describe("client discovery refetch after 4xx", () => {
       },
       {
         label: "stream pre-stream",
-        doc: makeDocument("json", "stream"),
+        doc: makeDocument("plain", "stream", "urlEncoded"),
         firstStatus: 405,
         firstMessage: "stream stale",
         loadFirst: true,
@@ -969,8 +1150,8 @@ describe("client discovery refetch after 4xx", () => {
           }
           return Response.json(
             discoveryRequests === 1
-              ? makeDocument("json", "query")
-              : makeDocument("web", "mutation"),
+              ? makeDocument("plain", "query", "urlEncoded")
+              : makeDocument("web", "mutation", "never"),
           );
         }
         endpointRequests += 1;
@@ -1001,7 +1182,7 @@ describe("client discovery refetch after 4xx", () => {
         assertEquals(calls.length, 5);
         assertEquals(calls[3].url, BASE);
         assertEquals(calls[4].method, "POST");
-        assertEquals(calls[4].body, JSON.stringify(webCodec.encode(["y"])));
+        assertEquals(calls[4].body, JSON.stringify(webCodecEncode(["y"])));
       },
     );
   });
@@ -1061,10 +1242,10 @@ describe("client streaming transport", () => {
     const third = { multiline: true };
     const raw =
       ": keep-alive comment\r\n\r\n" +
-      `event: message\r\ndata: ${JSON.stringify(webCodec.encode(first))}\r\n\r\n` +
-      `data: ${JSON.stringify(webCodec.encode(second))}\r\n\r\n` +
+      `event: message\r\ndata: ${JSON.stringify(webCodecEncode(first))}\r\n\r\n` +
+      `data: ${JSON.stringify(webCodecEncode(second))}\r\n\r\n` +
       `event: custom\r\nid: 7\r\nretry: 100\r\ndata: {"json":\r\ndata: {"multiline":true}}\r\n\r\n` +
-      `event: message\r\ndata: ${JSON.stringify(webCodec.encode(third))}\r\n\r\n`;
+      `event: message\r\ndata: ${JSON.stringify(webCodecEncode(third))}\r\n\r\n`;
     const bytes = new TextEncoder().encode(raw);
 
     await withMockFetch(
@@ -1087,7 +1268,7 @@ describe("client streaming transport", () => {
         const endpointCall = calls[0];
         assertEquals(endpointCall.method, "POST");
         assertEquals(endpointCall.url, `${BASE}/Graph.ticks`);
-        assertEquals(endpointCall.body, JSON.stringify(webCodec.encode(["ab"])));
+        assertEquals(endpointCall.body, JSON.stringify(webCodecEncode(["ab"])));
         assertEquals(endpointCall.headers.get("content-type"), "application/json");
         assertEquals(endpointCall.headers.get("accept"), "text/event-stream");
       },
@@ -1123,7 +1304,7 @@ describe("client streaming transport", () => {
     };
 
     await sseCase(
-      `event: error\ndata: ${JSON.stringify(webCodec.encode({ message: "boom", code: "E_STREAM" }))}\n\n`,
+      `event: error\ndata: ${JSON.stringify(webCodecEncode({ message: "boom", code: "E_STREAM" }))}\n\n`,
       "boom",
       "E_STREAM",
     );
@@ -1143,8 +1324,8 @@ describe("client streaming transport", () => {
 
   test("stream yields values before a later SSE error event and rejects", async () => {
     const raw =
-      `event: message\ndata: ${JSON.stringify(webCodec.encode(1))}\n\n` +
-      `event: error\ndata: ${JSON.stringify(webCodec.encode({ message: "later boom" }))}\n\n`;
+      `event: message\ndata: ${JSON.stringify(webCodecEncode(1))}\n\n` +
+      `event: error\ndata: ${JSON.stringify(webCodecEncode({ message: "later boom" }))}\n\n`;
     await withMockFetch(
       (input, init) => {
         const req = record(input, init);
@@ -1245,8 +1426,8 @@ describe("client streaming transport", () => {
 
   test("stream accepts CR-only and LF event delimiters split across chunks", async () => {
     const raw =
-      `event: message\rdata: ${JSON.stringify(webCodec.encode("cr"))}\r\r` +
-      `event: message\ndata: ${JSON.stringify(webCodec.encode("lf"))}\n\n`;
+      `event: message\rdata: ${JSON.stringify(webCodecEncode("cr"))}\r\r` +
+      `event: message\ndata: ${JSON.stringify(webCodecEncode("lf"))}\n\n`;
     const bytes = new TextEncoder().encode(raw);
     await withMockFetch(
       (input, init) => {
@@ -1273,7 +1454,7 @@ describe("client streaming transport", () => {
         return sseResponse(bytes, [1, 2, 1, 3]);
       },
       async (calls) => {
-        const client = createTGPClient(BASE, { codec: "json" });
+        const client = createTGPClient(BASE);
         const error = await assertRejects<TransportError>(
           () => collectStream(client.stream(["Graph", "hello"], [1])),
           TransportError,
@@ -1299,7 +1480,7 @@ describe("client streaming transport", () => {
         return sseResponse(bytes, [2, 1, 3, 4, 1]);
       },
       async (calls) => {
-        const client = createTGPClient(BASE, { codec: "json" });
+        const client = createTGPClient(BASE);
         const values = await collectStream<unknown>(client.stream(["Graph", "anything"], []));
         assertEquals(values, [1, "a:b", [1, 2]]);
         assertEquals(calls.length, 1);
@@ -1307,7 +1488,7 @@ describe("client streaming transport", () => {
     );
   });
 
-  test("stream works with the json codec identity and plain JSON SSE data", async () => {
+  test("stream works with base plain JSON SSE data without discovery", async () => {
     const raw =
       `event: message\ndata: 1\n\n` +
       `event: message\ndata: {"ok":\ndata: true}\n\n` +
@@ -1315,14 +1496,16 @@ describe("client streaming transport", () => {
     await withMockFetch(
       (input, init) => {
         const req = record(input, init);
-        if (isDiscoveryUrl(req.url)) return Response.json(makeDocument("json", "stream"));
+        if (isDiscoveryUrl(req.url)) throw new Error("unexpected discovery request");
         return sseResponse(raw);
       },
       async (calls) => {
-        const client = createTGPClient(BASE, { codec: "json" });
+        const client = createTGPClient(BASE);
         const values = await collectStream<unknown>(client.stream(["Graph", "hello"], [1]));
         assertEquals(values, [1, { ok: true }, [1, 2]]);
         assertEquals(calls.length, 1);
+        assertEquals(calls[0].method, "POST");
+        assertEquals(calls[0].body, JSON.stringify([1]));
       },
     );
   });

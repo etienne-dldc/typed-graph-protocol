@@ -3,9 +3,13 @@ import { join, resolve } from "node:path";
 import { describe, test } from "vite-plus/test";
 import pkg from "../package.json";
 import * as root from "typed-graph-protocol";
-import { webCodec, CodecErreur } from "typed-graph-protocol/codec/web";
-import { jsonCodec } from "typed-graph-protocol/codec/json";
-import { parseDiscovery } from "typed-graph-protocol/discovery";
+import type { TGPGetMode } from "typed-graph-protocol";
+import * as webCodecSubpath from "typed-graph-protocol/codec/web";
+import { webCodecDecode, webCodecEncode, CodecErreur } from "typed-graph-protocol/codec/web";
+import {
+  parseDiscovery,
+  type TGPGetMode as DiscoveryGetMode,
+} from "typed-graph-protocol/discovery";
 import * as clientSubpath from "typed-graph-protocol/client";
 import { createTGPClient, TransportError } from "typed-graph-protocol/client";
 import {
@@ -54,22 +58,15 @@ describe("package hygiene", () => {
 
   test("package exports expose root and all required subpaths", () => {
     const exportKeys = Object.keys(pkg.exports).sort();
-    assertEquals(exportKeys, [
-      ".",
-      "./client",
-      "./codec/json",
-      "./codec/web",
-      "./discovery",
-      "./url",
-    ]);
+    assertEquals(exportKeys, [".", "./client", "./codec/web", "./discovery", "./url"]);
     const expected: Record<string, [string, string]> = {
       ".": ["./dist/index.d.mts", "./dist/index.mjs"],
       "./discovery": ["./dist/discovery.d.mts", "./dist/discovery.mjs"],
       "./client": ["./dist/client.d.mts", "./dist/client.mjs"],
       "./codec/web": ["./dist/codec/web.d.mts", "./dist/codec/web.mjs"],
-      "./codec/json": ["./dist/codec/json.d.mts", "./dist/codec/json.mjs"],
       "./url": ["./dist/url.d.mts", "./dist/url.mjs"],
     };
+    assertEquals("./codec/json" in pkg.exports, false);
     for (const [subpath, [types, defaultPath]] of Object.entries(expected)) {
       const entry = pkg.exports[subpath as keyof typeof pkg.exports];
       assertEquals(entry.types, types);
@@ -79,8 +76,18 @@ describe("package hygiene", () => {
 
   test("root re-export exposes the full public API without marker builtins", () => {
     assertEquals(root.TGP_PROTOCOL_VERSION, 1);
-    assertEquals(root.webCodec, webCodec);
-    assertEquals(root.jsonCodec, jsonCodec);
+    assertEquals(typeof root.webCodecEncode, "function");
+    assertEquals(typeof root.webCodecDecode, "function");
+    assertEquals(root.webCodecEncode, webCodecEncode);
+    assertEquals(root.webCodecDecode, webCodecDecode);
+    assertEquals((root as Record<string, unknown>).webCodec, undefined);
+    assertEquals((root as Record<string, unknown>).jsonCodec, undefined);
+    assertEquals((root as Record<string, unknown>).createWebCodec, undefined);
+    assertEquals((webCodecSubpath as Record<string, unknown>).webCodec, undefined);
+    assertEquals((webCodecSubpath as Record<string, unknown>).createWebCodec, undefined);
+    assertEquals((webCodecSubpath as Record<string, unknown>).jsonCodec, undefined);
+    assertEquals(typeof webCodecSubpath.createCodecError, "function");
+    assertEquals(webCodecSubpath.TEMPORAL_TYPE_NAMES.length, 8);
     assertEquals(root.CodecErreur, CodecErreur);
     assertEquals(root.TransportError, TransportError);
     assertEquals(root.parseDiscovery, parseDiscovery);
@@ -92,7 +99,6 @@ describe("package hygiene", () => {
     assertEquals(root.DEFAULT_MAX_URL_LENGTH, DEFAULT_MAX_URL_LENGTH);
     assertEquals(root.JSONURL_LIMITS, JSONURL_LIMITS);
     assertEquals(typeof root.fetchDiscovery, "function");
-    assertEquals(typeof root.createWebCodec, "function");
     assertEquals(typeof root.buildEndpointUrl, "function");
     assertEquals(typeof root.jsonDeepEqual, "function");
     assertEquals(typeof root.encodePath, "function");
@@ -101,6 +107,9 @@ describe("package hygiene", () => {
     assertEquals((root as Record<string, unknown>).MutationResult, undefined);
     assertEquals((root as Record<string, unknown>).StreamResult, undefined);
     assertEquals((root as Record<string, unknown>).webBuiltins, undefined);
+    const modeFromRoot: TGPGetMode = "emptyOnly";
+    const modeFromDiscovery: DiscoveryGetMode = modeFromRoot;
+    assertEquals(modeFromDiscovery, "emptyOnly");
 
     const legacyStandardNames = [
       "createStandardClient",
@@ -169,6 +178,32 @@ describe("package hygiene", () => {
     assertEquals(offenders, []);
   });
 
+  test("runtime source removes json codec, urlEncoding and old codec paths", () => {
+    const files = collectTsFiles(resolve("src"));
+    const forbidden =
+      /\b(?:webCodec|TWebCodec|jsonCodec|TJsonCodec|createWebCodec|urlEncoding|internal\/web-codec|codec\/json)\b/;
+    const offenders: string[] = [];
+    for (const file of files) {
+      const source = readFileSync(file, "utf8");
+      if (forbidden.test(source)) {
+        offenders.push(file);
+      }
+    }
+    assertEquals(offenders, []);
+    assertEquals(existsSync(resolve("src/codec/json.ts")), false);
+    assertEquals(existsSync(resolve("src/internal/web-codec.ts")), false);
+    assertEquals(existsSync(resolve("src/codec/web.ts")), true);
+    const webSource = readFileSync(resolve("src/codec/web.ts"), "utf8");
+    assertStringIncludes(webSource, "export function webCodecEncode");
+    assertStringIncludes(webSource, "export function webCodecDecode");
+    assertEquals(webSource.includes("export function createWebCodec"), false);
+    assertEquals(
+      /\bexport\s+(?:const|function|interface|type)\s+webCodec\b/.test(webSource),
+      false,
+    );
+    assertEquals(/\bexport\s+(?:interface|type)\s+TWebCodec\b/.test(webSource), false);
+  });
+
   test("runtime source contains no marker types or marker builtins", () => {
     const files = collectTsFiles(resolve("src"));
     const forbidden = /\b(?:QueryResult|MutationResult|StreamResult)\b/;
@@ -185,10 +220,13 @@ describe("package hygiene", () => {
   test("JSON discovery fixture uses endpoint type query with plain ApiType returns", () => {
     const raw = readFileSync(resolve("tests/fixtures/discovery-v1.json"), "utf8");
     assertStringIncludes(raw, '"type": "query"');
+    assertStringIncludes(raw, '"get": "urlEncoded"');
     assertEquals(raw.includes("QueryResult"), false);
     assertEquals(raw.includes("MutationResult"), false);
     assertEquals(raw.includes("StreamResult"), false);
     const discovery = parseDiscovery(fixture);
+    assertEquals(discovery.codec, "web");
+    assertEquals(discovery.get, "urlEncoded");
     const endpoint = discovery.api.entries[0].children[0];
     assertEquals(endpoint.kind, "endpoint");
     if (endpoint.kind === "endpoint") {
@@ -199,10 +237,13 @@ describe("package hygiene", () => {
     const rawBase = readFileSync(resolve("tests/fixtures/discovery-v1-base.json"), "utf8");
     assertStringIncludes(rawBase, '"type": "query"');
     assertEquals(rawBase.includes('"codec"'), false);
+    assertEquals(rawBase.includes('"get"'), false);
     assertEquals(rawBase.includes("QueryResult"), false);
     const baseDiscovery = parseDiscovery(baseFixture);
     assertEquals(baseDiscovery.codec, undefined);
     assertEquals(Object.hasOwn(baseDiscovery, "codec"), false);
+    assertEquals(baseDiscovery.get, undefined);
+    assertEquals(Object.hasOwn(baseDiscovery, "get"), false);
     const baseEndpoint = baseDiscovery.api.entries[0].children[0];
     assertEquals(baseEndpoint.kind, "endpoint");
     if (baseEndpoint.kind === "endpoint") {

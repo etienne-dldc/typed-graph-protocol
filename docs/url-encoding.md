@@ -2,50 +2,55 @@
 
 **Status:** early draft (protocol version 1).
 
-**Scope:** optional AQF GET query encoding for TGP v1 query endpoints.
+**Scope:** optional GET mode advertisement (`get`) and AQF GET query encoding
+for TGP v1 query endpoints.
 
 **Core specification:** [docs/specification.md](specification.md).
 
 **Companion:** [docs/codecs.md](codecs.md) (optional codec extension).
 
 This specification defines an optional extension to the
-[core TGP v1 protocol](specification.md). The core base transport calls query
-endpoints with `POST` and plain JSON arguments. This extension permits an
-AQF-encoded `GET` request for `query` endpoints only, with a client-side
-round-trip check and a `POST` fallback. Mutations and stream endpoints remain
-`POST`-only. When the codec extension is in use, GET query arguments encode
-`codec.encode(args)`; in plain-JSON base mode they encode the plain arguments
-array with AQF.
+[core TGP v1 protocol](specification.md). It defines an optional top-level
+discovery field `get` advertising GET support for **query** endpoints
+(`"never"`, `"emptyOnly"` or `"urlEncoded"`; absent defaults to `"never"`), and
+the AQF-encoded `GET` request form used in `urlEncoded` mode with a client-side
+round-trip check and a `POST` fallback. Query endpoints still accept `POST`;
+mutations and stream endpoints remain `POST`-only. When the codec extension is
+in use, AQF GET query arguments encode `codec.encode(args)`; in plain-JSON base
+mode they encode the plain arguments array with AQF.
 
 ## 1. Scope and relationship to core
 
 - **Core base:** query, mutation and stream endpoints all use `POST`; query and
-  mutation bodies are JSON text of the arguments array; discovery is
-  `{ protocolVersion: 1, api }` and does not require `codec`
+  mutation bodies are JSON text of the arguments array; core discovery is
+  `{ protocolVersion: 1, api }` and does not require `codec` or `get`
   ([core §6.2](specification.md#62-base-request-summary)).
-- **This extension:** a server that supports this specification additionally
-  accepts `GET` on **query** endpoints, with the URL query string carrying
+- **This extension:** adds the optional top-level discovery field `get`
+  (§2). In `emptyOnly` mode a server accepts `GET` on **query** endpoints only
+  when called with zero arguments and no query string; in `urlEncoded` mode it
+  accepts `GET` with the URL query string carrying
   `AQF(codec.encode(args))` when a codec is active (advertised in discovery or
   configured for a direct call), or `AQF(args)` in plain-JSON base mode. Query
   endpoints still accept `POST`; mutations and streams remain `POST`-only.
-  Discovery is optional for calls; direct callers supply the query call form and
-  active encoding without fetching discovery.
+  Discovery is optional for calls; direct callers supply the query call form,
+  active GET mode and active encoding without fetching discovery.
 - **Codec companion:** the optional [Codec specification](codecs.md) defines
   the `codec` discovery field and `codec.encode`/`codec.decode`. This
   specification does not change codec rules, endpoint types, API tree shape,
-  discovery fields, results, stream item encoding or codec-aware error
-  encoding. It only adds the AQF GET request form for query endpoints and its
+  results, stream item encoding or codec-aware error encoding. It adds the
+  `get` discovery field, GET query modes and the AQF GET request form with its
   URL-size limit/error.
 - **Endpoint type and discovery:** endpoint types are declared by
   `ApiEndpoint.type` and discovery is `{ protocolVersion: 1, api }` (plus
-  optional `codec` when the codec extension is used); see
+  optional `codec` and/or `get` when the companion extensions are used;
+  combined shape `{ protocolVersion, get, codec, api }`); see
   [core §3](specification.md#3-typed-graph-model),
   [core §4](specification.md#4-endpoint-types-and-transport-rules) and
   [core §5](specification.md#5-discovery).
-- This specification does not define a discovery field advertising GET support;
-  servers and clients may enable the extension by configuration. How optional
-  extensions are advertised or negotiated is an open question
-  ([core §9](specification.md#9-open-questions--next-steps) and §5).
+- **Extension advertisement:** the `get` field advertises GET support for
+  query endpoints as defined in §2. Core-only servers emit only
+  `protocolVersion` and `api`; servers supporting this extension advertise a
+  valid `get` mode or omit it to mean `"never"`.
 
 The key words **MUST**, **MUST NOT**, **REQUIRED**, **SHALL**, **SHALL NOT**,
 **SHOULD**, **SHOULD NOT**, **RECOMMENDED**, **MAY** and **OPTIONAL** are to be
@@ -56,9 +61,84 @@ labelled **Reference implementation:** are informative descriptions of current
 `@dldc/ts-api` standard preset behaviour, not protocol requirements unless the
 surrounding normative text says so.
 
-## 2. GET query value and AQF
+## 2. Discovery field: get
 
-### 2.1 Overview and wire value
+This specification defines one optional top-level discovery companion field,
+`get`, advertising how query endpoints may be called with `GET`:
+
+```ts
+type TGPGetMode = "never" | "emptyOnly" | "urlEncoded";
+
+interface DiscoveryV1WithGet {
+  protocolVersion: 1;
+  get?: TGPGetMode;
+  api: ApiTree;
+}
+```
+
+When combined with the codec companion, discovery may be:
+
+```ts
+interface DiscoveryV1WithGetAndCodec {
+  protocolVersion: 1;
+  get?: TGPGetMode;
+  codec?: "web";
+  api: ApiTree;
+}
+```
+
+```json
+{
+  "protocolVersion": 1,
+  "get": "urlEncoded",
+  "codec": "web",
+  "api": {
+    "entries": [],
+    "types": []
+  }
+}
+```
+
+| Field | Type | Rules |
+| --- | --- | --- |
+| `get` | JSON string, optional | Closed enum: exactly `"never"`, `"emptyOnly"` or `"urlEncoded"`. Absent means `"never"`. If present, clients **MUST** reject any non-string or other value with `Invalid TGP discovery document: get must be "never", "emptyOnly" or "urlEncoded"`. Servers **MUST NOT** advertise any other value in v1. Does not apply to discovery requests themselves. |
+
+| `get` value | Client/server semantics |
+| --- | --- |
+| `"never"` (or absent) | GET is not supported for query endpoints; query endpoints are `POST`-only and core `405` semantics and message wording apply (`Query endpoints only accept POST requests`). |
+| `"emptyOnly"` | GET is supported only for query endpoints called with zero arguments (empty args array). A client using GET sends `GET <endpointUrl>` with no query string; non-empty arguments use `POST`. A server accepts GET only with an absent or empty query string and **MUST** reject GET with a non-empty query string as a `400` JSON error payload `{ message, code? }` using message `GET requests in emptyOnly mode must not include a query string` (protocol wording). |
+| `"urlEncoded"` | GET is supported for query endpoints using AQF-encoded active-codec or plain arguments, with encode-once self-check, URL limits and POST fallback (§4). Missing or empty query on the server means `[]`. |
+
+- **Minimal discovery:** core discovery remains `{ protocolVersion: 1, api }`. A
+  core-only server **MUST** emit only `protocolVersion` and `api`;
+  `get: "never"` **MAY** be emitted explicitly by a server implementing this
+  extension. Companion fields are optional; a server implementing both
+  companions may emit the combined shape `{ protocolVersion, get, codec, api }`.
+- **Discovery-backed mode:** clients **MUST** honor the advertised `get` mode
+  for discovery-backed endpoint calls; absent `get` means `"never"`. Clients
+  **MAY** always choose `POST` instead of GET even when the advertised mode
+  allows GET.
+- **Direct-call mode:** direct callers configure the GET mode out of band (the
+  npm package exposes client option `get?: TGPGetMode`). When discovery is not
+  loaded the configured option applies and defaults to `"never"` (POST only);
+  when cached discovery metadata is available, its validated `get` mode is used
+  instead. Direct callers choose `"emptyOnly"` or `"urlEncoded"` explicitly
+  to use GET without fetching discovery.
+- **Validation:** when `get` is fetched in discovery and is present, it **MUST**
+  be exactly one of the three strings; otherwise the client **MUST** reject
+  discovery with
+  `Invalid TGP discovery document: get must be "never", "emptyOnly" or "urlEncoded"`.
+  Absent `get` is valid and defaults to `"never"`. Validation order is
+  `protocolVersion`, then `codec` when present, then `get` when present, then
+  `api`.
+
+The `get` discovery field is a TGP v1 protocol addition. The `@dldc/ts-api`
+standard preset reference provides AQF/URL-encoding behavior but does not
+advertise a `get` discovery field (Appendix A).
+
+## 3. GET query value and AQF
+
+### 3.1 Overview and wire value
 
 Short query calls may encode the **arguments value** (the plain arguments array
 in base mode, or the codec-encoded arguments value when a codec is active — that
@@ -99,11 +179,11 @@ AQF is `(json:(2024-01-15T00!:00!:00.000Z),meta:(values:(0:(date)),v:1))` (the
 colon characters in the ISO timestamp and metadata node are escaped as `!:`;
 object key `0` is a string key; see examples below).
 
-With the `json` codec, `args` is passed through unchanged: arguments
+In plain-JSON base mode (no codec active), `args` is used as-is: arguments
 `["foo", 123]` encode to `["foo", 123]`, AQF `(foo,123)`, and server AQF parse
-yields `["foo", 123]` which `json` decode returns as-is.
+yields `["foo", 123]`.
 
-### 2.2 Encoding rules (canonical AQF output)
+### 3.2 Encoding rules (canonical AQF output)
 
 The AQF stringifier (`stringifyJsonURL`) works on the JSON-compatible value it
 is given: the result of codec encoding when a codec is active, or the plain
@@ -114,7 +194,7 @@ arguments array in base mode. It has these rules:
 | `null` | `null` | |
 | `true` / `false` | `true` / `false` | |
 | number `n` (finite, normal) | `String(n)` | e.g. `123`, `-1.5`; actual numbers use JavaScript number stringification (`String(1e21)` → `"1e+21"`, etc.). `-0` has no JSON-safe representation here and is handled by the `web` codec's `number` tag before reaching AQF. |
-| `undefined` | root: `undefined` (no string); inside array/object: `null` | Not JSON; for standard codecs the codec should handle `undefined` first (web tag) or the GET self-check will reject lossy encoding and fall back to POST. |
+| `undefined` | root: `undefined` (no string); inside array/object: `null` | Not JSON; with the `web` codec active the codec handles `undefined` first (web tag); otherwise the GET self-check will reject lossy encoding and fall back to POST. |
 | `function` | root: `(:)`; skipped as array element/object member | Non-JSON; GET self-check catches lossy cases. |
 | `bigint` / `symbol` | throws `TypeError` | Client self-check treats stringify failure as GET fallback. |
 | array | `()` when empty; `(v1,v2,...)` | Sparse holes and functions are skipped by reference stringifier; `undefined`/`null` elements become `null`; cyclic arrays throw. |
@@ -202,7 +282,7 @@ Exact examples (verified against the reference tests):
 Reference stringifier guards: cycle detection throws `TypeError`; nesting depth
 greater than `512` throws `RangeError`.
 
-### 2.3 Decoding rules (AQF parser)
+### 3.3 Decoding rules (AQF parser)
 
 The reference parser (`parseJsonURL`):
 
@@ -251,76 +331,111 @@ The reference parser (`parseJsonURL`):
   `parse("a%2Bb")` → `"a+b"`; `parse("a+b")` → `"a b"`;
   `parse("a!+b")` → `"a+b"`.
 
-## 3. GET call rules and limits
+## 4. GET call rules and limits
 
-### 3.1 Client GET selection, encode-once self-check and POST fallback
+### 4.1 Client GET selection, encode-once self-check and POST fallback
 
-Clients implementing this extension **MUST** encode arguments once per call and
-use this GET/POST selection algorithm for **query** endpoints. Mutations and
-stream endpoints always use `POST` per core.
+Clients implementing this extension **MUST** honor the active GET mode and
+**MAY** always choose `POST` instead of `GET`. Mutations and stream endpoints
+always use `POST` per core.
 
-1. Encode the positional argument array exactly once with the active encoding:
-   `encodedArgs = codec.encode(args)` when a codec is active (advertised or
-   configured), or `encodedArgs = args` in plain-JSON base mode. The encoded
-   value is used for
-   both the GET query and, if needed, the POST body. **Do not encode again** on
-   fallback.
-2. Attempt to AQF-stringify `encodedArgs`. If stringifying throws or returns
-   `undefined`, choose POST fallback.
-3. Build the endpoint URL from the base URL and encoded path; set its query
-   component to `?` + the AQF string. If the resulting full URL string length
-   exceeds the client `maxUrlLength` (default `2000`), choose POST fallback.
-4. **Round-trip self-check:** parse the built URL's `search` component with the
-   AQF parser and compare the parsed value to `encodedArgs` using deep JSON
-   equality:
-   - `Object.is` equality for primitives (so `NaN` compares equal to `NaN` and
-     `-0` is distinct from `0`);
-   - arrays must both be arrays of equal length with recursively equal items;
-   - objects must have the same number of own enumerable keys, every key in
-     both, and recursively equal values (key order does not matter).
-   If parsing throws or the comparison is not equal, choose POST fallback.
-5. If self-check passes, send `GET <url>` (reference default header
-   `Content-Type: application/json`; caller headers merged). If POST fallback
-   is chosen, send `POST <endpointUrl>` as in
-   [core §6.2](specification.md#62-base-request-summary) with body
-   `JSON.stringify(encodedArgs)` (plain JSON in base mode, or the
-   codec-encoded value when a codec is active), default header
-   `Content-Type: application/json`, and the same already-encoded arguments.
-   The server sees identical input on either path (after applying the active
-   codec on POST when present).
+Active GET mode selection:
+
+- Discovery-backed calls use the validated discovery `get` value; absent means
+  `"never"`.
+- Direct calls use the configured mode out of band (the npm package exposes
+  client option `get?: TGPGetMode`). The default is `"never"` when discovery is
+  not loaded; when cached discovery metadata is available, its validated `get`
+  mode is used instead.
+
+GET/POST selection algorithm for **query** endpoints:
+
+1. Resolve the active mode. If the mode is `"never"` (or absent), or if the
+   client chooses POST instead of GET, use `POST` as in
+   [core §6.2](specification.md#62-base-request-summary) with the active
+   encoding applied once to the arguments array.
+2. In `"emptyOnly"` mode:
+   - if `args` is empty (zero arguments) and the client chooses GET, send
+     `GET <endpointUrl>` with **no query string** (no AQF query); the server
+     treats this as `[]` without AQF or codec decoding;
+   - if `args` is non-empty, **MUST** use `POST` (never GET), encoding the
+     positional argument array once with the active encoding.
+3. In `"urlEncoded"` mode, when the client chooses GET, apply the AQF procedure:
+   1. Encode the positional argument array exactly once with the active
+      encoding: `encodedArgs = codec.encode(args)` when the `web` codec is
+      active (advertised or configured), or `encodedArgs = args` in plain-JSON
+      base mode. The encoded value is used for both the GET query and, if
+      needed, the POST body. **Do not encode again** on fallback.
+   2. Attempt to AQF-stringify `encodedArgs`. If stringifying throws or returns
+      `undefined`, choose POST fallback.
+   3. Build the endpoint URL from the base URL and encoded path; set its query
+      component to `?` + the AQF string. If the resulting full URL string length
+      exceeds the client `maxUrlLength` (default `2000`), choose POST fallback.
+   4. **Round-trip self-check:** parse the built URL's `search` component with
+      the AQF parser and compare the parsed value to `encodedArgs` using deep
+      JSON equality:
+      - `Object.is` equality for primitives (so `NaN` compares equal to `NaN`
+        and `-0` is distinct from `0`);
+      - arrays must both be arrays of equal length with recursively equal items;
+      - objects must have the same number of own enumerable keys, every key in
+        both, and recursively equal values (key order does not matter).
+      If parsing throws or the comparison is not equal, choose POST fallback.
+   5. If self-check passes, send `GET <url>` (reference default header
+      `Content-Type: application/json`; caller headers merged). If POST fallback
+      is chosen, send `POST <endpointUrl>` as in
+      [core §6.2](specification.md#62-base-request-summary) with body
+      `JSON.stringify(encodedArgs)` (plain JSON in base mode, or the
+      codec-encoded value when the `web` codec is active), default header
+      `Content-Type: application/json`, and the same already-encoded arguments.
+      The server sees identical input on either path (after applying the active
+      codec on POST when present).
 
 This self-check prevents a GET request from being sent when AQF cannot
-round-trip the encoded value (for example values that JSON/AQF would merge to
-`null`, `-0`/`NaN` through the `json` codec, unsupported runtime values, or URL
-serialization changes) and guarantees a malformed GET encoding does not reach
-the server as different arguments. The reference tests explicitly verify
+round-trip the encoded value (for example values that plain JSON/AQF would merge
+to `null`, `-0`/`NaN` in plain-JSON base mode, unsupported runtime values, or
+URL serialization changes) and guarantees a malformed GET encoding does not
+reach the server as different arguments. The reference tests explicitly verify
 encoding is called once and fallback POST body is the already-encoded value.
 
-### 3.2 Server GET decoding, limits and errors
+### 4.2 Server GET decoding, limits and errors
 
-A server implementing this extension accepts `GET` for **query** endpoints in
-addition to `POST`; mutations and stream endpoints remain `POST`-only, and the
+A server implementing this extension follows its configured and advertised
+`get` mode. Mutations and stream endpoints remain `POST`-only, and the
 endpoint-type transport rules in
-[core §4.2](specification.md#42-base-transport-rules-by-type) apply. The query
-method validation accepts `GET` or `POST`; a disallowed method returns `405`
-with type-based message `Query endpoints only accept GET or POST requests`
-(streaming `Accept` on a query endpoint still returns `406` with
-`Only stream endpoints can be streamed`). These are protocol message wordings.
+[core §4.2](specification.md#42-base-transport-rules-by-type) apply.
 
-Server side GET decoding:
+- In `"never"` (or absent) mode, query endpoints are `POST`-only and core `405`
+  semantics and wording apply (`Query endpoints only accept POST requests`).
+- In `"emptyOnly"` and `"urlEncoded"` modes, query method validation accepts
+  `GET` or `POST`; a disallowed method returns `405` with type-based message
+  `Query endpoints only accept GET or POST requests` (streaming `Accept` on a
+  query endpoint still returns `406` with
+  `Only stream endpoints can be streamed`). These are protocol message wordings.
 
-1. Query-string absence: if `url.search` is `""` or `"?"`, args = `[]`
-   without AQF decoding.
-2. Otherwise parse the URL search text as AQF and apply the active decoding:
-   in plain-JSON base mode the parsed value **MUST** be the arguments array;
-   with an active codec apply `codec.decode(parsed)` and the decoded value
-   **MUST** be an array.
-3. If AQF parsing fails, codec decode fails, or the resulting value is not an
-   array, reject with `400` and error payload `{ message, code? }` (reference
-   message for non-array GET args:
-   `Query args in the URL must be an array`). The endpoint-type check runs
-   earlier, so a streaming `Accept` on a query endpoint returns `406` before
-   this decoding.
+Server side GET decoding by advertised mode:
+
+- **`"never"` (or absent):** GET is not accepted for query endpoints; return
+  core `405` (`Query endpoints only accept POST requests`).
+- **`"emptyOnly"`:**
+  1. An absent or empty query string yields args = `[]` without AQF or codec
+     decoding.
+  2. A non-empty query string **MUST** be rejected with `400` and JSON error
+     payload `{ message, code? }` using message
+     `GET requests in emptyOnly mode must not include a query string`.
+- **`"urlEncoded"`:**
+  1. Query-string absence: if `url.search` is `""` or `"?"`, args = `[]`
+     without AQF decoding.
+  2. Otherwise parse the URL search text as AQF and apply the active decoding:
+     in plain-JSON base mode the parsed value **MUST** be the arguments array;
+     when the `web` codec is active apply `codec.decode(parsed)` and the
+     decoded value **MUST** be an array.
+  3. If AQF parsing fails, codec decode fails, or the resulting value is not an
+     array, reject with `400` and error payload `{ message, code? }` (reference
+     message for non-array GET args:
+     `Query args in the URL must be an array`).
+
+The endpoint-type check runs earlier, so a streaming `Accept` on a query
+endpoint returns `406` before GET decoding.
 
 **URL length limit:** the reference server checks the full serialized request
 URL (`url.toString().length`, including scheme, host, base path and query
@@ -349,51 +464,72 @@ maximizes interoperability:
 Exact comparison in the reference implementation is strict greater-than: URLs
 longer than the limit (`>`). Server processing order is the core order in
 [core §6.5](specification.md#65-server-request-processing-order), with the GET
-branch performing the URL check, AQF parse and active decode/array check before
-execution; GET argument failures return `400` JSON, and `414` is returned as
-JSON with its status even when streaming is requested. On POST endpoints the
-URL query string is ignored and arguments come from the body
-([core §6.9](specification.md#69-request-size-and-read-details)).
+branch performing the URL check, then the mode-specific query handling
+(`emptyOnly` empty-query check or `urlEncoded` AQF parse and active
+decode/array check) before execution; GET argument failures return `400` JSON,
+and `414` is returned as JSON with its status even when streaming is requested.
+On POST endpoints the URL query string is ignored and arguments come from the
+body ([core §6.9](specification.md#69-request-size-and-read-details)).
 
-## 4. URL encoding conformance
+## 5. URL encoding conformance
 
 A server implementing this extension (in addition to core conformance):
 
-- **MUST** accept `GET` for `query` endpoints in addition to `POST`; mutations
-  and streams **MUST** remain `POST`-only. A disallowed method returns `405`
-  (`Query endpoints only accept GET or POST requests` for query), and streaming
-  `Accept` rules from core remain (`406` messages in
+- **MUST** advertise the configured GET mode through `get` when implementing
+  `emptyOnly` or `urlEncoded`; `never` MAY be omitted or emitted explicitly.
+  It **MUST NOT** emit any other `get` value. Core-only servers emit only
+  `protocolVersion` and `api`; servers implementing both companions may emit
+  `{ protocolVersion, get, codec, api }`.
+- **MUST** implement the semantics of its advertised/defaulted mode:
+  - never/absent: query endpoints accept `POST` only with core `405` wording;
+  - emptyOnly: accept `GET` for query endpoints only with an absent/empty query
+    string (yielding `[]`), rejecting non-empty query strings with `400` JSON
+    error message `GET requests in emptyOnly mode must not include a query string`;
+  - urlEncoded: interpret the GET query as AQF of `codec.encode(args)` when the
+    `web` codec is active, or AQF of the plain arguments array in base mode;
+    missing or empty query means `[]`; the decoded result **MUST** be an array
+    or the server rejects with `400` (reference message for non-array GET args:
+    `Query args in the URL must be an array`).
+- **MUST** continue to accept `POST` for query endpoints in every mode;
+  mutations and streams **MUST** remain `POST`-only. A disallowed method returns
+  `405` (`Query endpoints only accept GET or POST requests` for GET-capable
+  modes, core POST-only wording for never/absent), and streaming `Accept` rules
+  from core remain (`406` messages in
   [core §4.2](specification.md#42-base-transport-rules-by-type)).
-- **MUST** interpret the GET query as AQF of `codec.encode(args)` when a codec
-  is active, or AQF of the plain arguments array in base mode; missing or
-  empty query means `[]`; the decoded result **MUST** be an array or the server
-  rejects with `400` (reference message for non-array GET args:
-  `Query args in the URL must be an array`).
 - **MUST** enforce the server GET URL length limit and return `414`
   (`UriTooLong`, reference message `Request URL exceeds the maximum length of
   <N>`) as JSON before parsing the query; reference default `8192`, configurable.
 - **MUST** keep POST behavior and results/errors per core (and codec-aware error
   encoding when the codec extension is used).
-- **MAY** support the extension by configuration; this specification defines no
-  discovery flag for GET support.
 
 A client implementing this extension (in addition to core conformance):
 
+- **MUST** validate discovery `get` when present: it **MUST** be exactly
+  `"never"`, `"emptyOnly"` or `"urlEncoded"`; otherwise reject with
+  `Invalid TGP discovery document: get must be "never", "emptyOnly" or "urlEncoded"`.
+  Absent `get` is valid and defaults to `"never"`. Validation order is
+  `protocolVersion`, then `codec` when present, then `get` when present, then
+  `api`.
+- **MUST** honor the advertised `get` mode for discovery-backed calls; direct
+  callers configure the mode out of band via `get?: TGPGetMode` (default
+  `"never"` when discovery is not loaded; cached discovery's validated mode is
+  used when available). Clients **MAY** always choose `POST` instead of `GET`.
 - **MUST** use GET only for `query` endpoints; mutations and streams remain
   `POST`; stream requests still send `Accept: text/event-stream`.
-- **MUST** encode arguments **once** (with the active codec — advertised or
-  configured — when present, or as the plain arguments array in base mode), use
-  AQF(encodedArgs) for GET only
-  if stringify succeeds, URL length is within the configured client limit
-  (reference default `2000`), and an AQF round-trip deep-equality self-check
-  passes; otherwise **MUST** fall back to POST with the same already-encoded
-  args and `Content-Type: application/json` (no re-encoding).
+- **MUST** in `never`/absent mode use POST only; in `emptyOnly` mode use GET only
+  for zero-argument queries and send no query string, using POST for non-empty
+  arguments; in `urlEncoded` mode encode arguments **once** (with the active
+  `web` codec when present, or as the plain arguments array in base mode), use
+  AQF(encodedArgs) for GET only if stringify succeeds, URL length is within the
+  configured client limit (reference default `2000`), and an AQF round-trip
+  deep-equality self-check passes; otherwise **MUST** fall back to POST with the
+  same already-encoded args and `Content-Type: application/json` (no
+  re-encoding).
 - **MUST** handle `400`/`414` error responses per core error handling, with
-  codec-aware parsing when a codec is active.
-- **MUST NOT** attempt GET for mutation or stream endpoints, and **MUST NOT**
-  rely on GET support being advertised in discovery.
+  codec-aware parsing when the `web` codec is active.
+- **MUST NOT** attempt GET for mutation or stream endpoints.
 
-## 5. Open questions / next steps
+## 6. Open questions / next steps
 
 The following are deliberately left open for future protocol versions; they
 are **not** v1 behavior or requirements:
@@ -404,8 +540,7 @@ are **not** v1 behavior or requirements:
   permanent, and document URL query serialization normalization expectations.
 - **AQF limits and GET fallback:** whether AQF parser/stringifier limits and
   client/server URL length limits should be negotiated or standardized beyond
-  reference defaults, and whether extension support/limits should be advertised
-  in discovery or configured out of band.
+  reference defaults, and how server limits are advertised or discovered.
 
 ## Appendix A. URL encoding reference implementation note
 
@@ -418,6 +553,10 @@ standard preset:
 | Client GET URL building, self-check, POST fallback | `src/transports/web/client.ts`, `src/transports/web/helpers/getUrl.ts` |
 | Server GET query decoding and URL handling | `src/transports/web/server.ts`, `src/transports/web/helpers/path.ts` |
 | URL/AQF limits/defaults | `src/transports/web/constants.ts`, `src/transports/web/helpers/jsonurl.ts` |
+
+The optional `get` discovery field and its modes are TGP v1 protocol additions;
+the `@dldc/ts-api` standard preset reference provides AQF/URL-encoding behavior
+but does not advertise a `get` discovery field.
 
 Reference-implementation defaults and configurable knobs noted in this
 specification (client URL limit 2000; server URL limit 8192; AQF parser limits

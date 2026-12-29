@@ -1,6 +1,7 @@
 {
   "protocolVersion": 1,
   "codec": "web",
+  "get": "urlEncoded",
   "api": {
     "entries": [
       {
