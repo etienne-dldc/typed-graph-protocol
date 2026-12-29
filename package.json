@@ -1,0 +1,84 @@
+{
+  "name": "typed-graph-protocol",
+  "version": "0.1.0",
+  "description": "Typed Graph Protocol v1: discovery types, standard client, web and JSON codecs, and AQF URL encoding",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/etienne-dldc/typed-graph-protocol.git"
+  },
+  "files": [
+    "dist",
+    "LICENSE",
+    "THIRD_PARTY_NOTICES.md"
+  ],
+  "type": "module",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.mts",
+      "default": "./dist/index.mjs"
+    },
+    "./discovery": {
+      "types": "./dist/discovery.d.mts",
+      "default": "./dist/discovery.mjs"
+    },
+    "./client": {
+      "types": "./dist/client.d.mts",
+      "default": "./dist/client.mjs"
+    },
+    "./codec/web": {
+      "types": "./dist/codec/web.d.mts",
+      "default": "./dist/codec/web.mjs"
+    },
+    "./codec/json": {
+      "types": "./dist/codec/json.d.mts",
+      "default": "./dist/codec/json.mjs"
+    },
+    "./url": {
+      "types": "./dist/url.d.mts",
+      "default": "./dist/url.mjs"
+    }
+  },
+  "publishConfig": {
+    "access": "public",
+    "registry": "https://registry.npmjs.org"
+  },
+  "scripts": {
+    "test": "vp test run",
+    "test:run": "vp test run",
+    "test:watch": "vp test",
+    "test:coverage": "vp test run --coverage",
+    "check": "vp check",
+    "lint": "vp lint",
+    "format": "vp fmt",
+    "pack": "vp pack",
+    "release:check": "vp check && vp test run && vp pack",
+    "release": "bumpp --execute \"npm run release:check\""
+  },
+  "devDependencies": {
+    "@arethetypeswrong/core": "^0.18.5",
+    "@types/node": "^26.6.12",
+    "@vitest/coverage-v8": "^5.1.2",
+    "bumpp": "^12.3.0",
+    "temporal-polyfill": "^1.0.9",
+    "temporal-spec": "^1.0.1",
+    "tsx": "^4.23.16",
+    "typescript": "^7.1.2",
+    "vite-plus": "^1.12.0"
+  },
+  "devEngines": {
+    "packageManager": {
+      "name": "pnpm",
+      "version": "12.31.0",
+      "onFail": "warn"
+    },
+    "runtime": {
+      "name": "node",
+      "version": "26.15.1",
+      "onFail": "warn"
+    }
+  },
+  "engines": {
+    "node": "^22.18.0 || ^24.11.0 || >=26.0.0"
+  }
+}

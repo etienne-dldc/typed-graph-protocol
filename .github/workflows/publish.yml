@@ -1,0 +1,23 @@
+name: Publish
+
+on:
+  push:
+    tags:
+      - "v*"
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: voidzero-dev/setup-vp@v1.21.2
+        with:
+          cache: false
+      - run: pnpm check
+      - run: vp test run
+      - run: vp pack
+      - name: Publish to npm (trusted publishing)
+        run: npm publish --access public
