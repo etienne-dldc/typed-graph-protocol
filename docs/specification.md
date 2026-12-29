@@ -51,8 +51,9 @@ Requirements apply to **servers** and **clients** unless stated otherwise.
 - `comment` strings are human-readable documentation. Their source syntax and
   normalization rules are implementation-specific; only the wire field
   (`comment?: string`) is protocol-level.
-- Unless stated otherwise, **path** means an array of string segments starting
-  with the entry name, e.g. `["Graph", "todos", "list"]`.
+- Unless stated otherwise, **path** means a derived array of string segments
+  starting with the entry name, e.g. `["Graph", "todos", "list"]`; nodes do
+  not store a full path field.
 - Body limits are measured in bytes. URL length limits and GET query encoding
   are defined by the companion
   [URL encoding specification](url-encoding.md).
@@ -69,7 +70,7 @@ Requirements apply to **servers** and **clients** unless stated otherwise.
 | **Entry** | A root namespace in `ApiTree.entries`, e.g. `Graph`. Endpoint paths start with an entry name. |
 | **Namespace** | An `ApiNode` of kind `"namespace"` containing child namespaces and endpoints. |
 | **Endpoint** | An `ApiNode` of kind `"endpoint"` representing a callable operation with an endpoint type, positional arguments and a declared `returns` type. |
-| **Endpoint path** | The `path` string array identifying an endpoint, and the dot-separated URL path used to address it. |
+| **Endpoint path** | The derived string array of node names identifying an endpoint, and the dot-separated URL path used to address it. Nodes have no stored full path field. |
 | **Endpoint type** | `query`, `mutation` or `stream`, declared by the endpoint's `type` field. |
 | **Plain-JSON base** | Core behaviour when no codec is active (no `codec` advertised in discovery or configured for a direct call): arguments, results, stream items and error payloads are ordinary JSON values using normal JSON serialization. Plain JSON is base protocol behavior, not a named codec. |
 | **Discovery document** | The plain JSON core document `{ protocolVersion: 1, api }` returned by `GET <apiBaseUrl>`. Companion specifications may add top-level fields: codec's optional `codec` and URL encoding's optional `get`. |
@@ -108,9 +109,10 @@ A TGP v1 interaction has these stages (discovery is optional for endpoint calls)
    directly when it knows the path, endpoint call form and configured companion
    options, without fetching or validating discovery or the `ApiTree`. Clients
    may fetch discovery separately to inspect the document's top-level fields,
-   locate endpoints by `path`, read `ApiEndpoint.type` (`"query"`, `"mutation"`
-   or `"stream"`), and inspect advertised `codec`/`get` metadata; they do not
-   need to validate the `ApiTree` schema. Direct calls use only configured
+   locate endpoints by traversing `children` by `name` and accumulating the
+   derived `path`, read `ApiEndpoint.type` (`"query"`, `"mutation"` or
+   `"stream"`), and inspect advertised `codec`/`get` metadata; they do not need
+   to validate the `ApiTree` schema. Direct calls use only configured
    options: `codec: "web"` or omitted for the plain-JSON base, and `getMode`
    (default `"never"`). The package client exports `getDiscovery(baseUrl,
    options?)` (`TGPDiscoveryOptions`: `init?`) for fresh discovery fetches and
@@ -153,7 +155,7 @@ interface ApiTree {
 
 | Field | Type | Meaning |
 | --- | --- | --- |
-| `entries` | `ApiNamespace[]` | Root namespaces exposed by this API. An endpoint path starts with the `name` of one of these entries. |
+| `entries` | `ApiNamespace[]` | Root namespaces exposed by this API. A derived endpoint path starts with the `name` of one of these entries. |
 | `types` | `ApiTypeDeclaration[]` | Named top-level type declarations (interfaces and aliases), including generic declarations. Builtins are not listed here separately; they appear as `builtin` nodes wherever referenced. |
 
 ### 3.2 Types
@@ -195,7 +197,6 @@ type ApiNode = ApiNamespace | ApiEndpoint;
 interface ApiNamespace {
   kind: "namespace";
   name: string;
-  path: string[];
   comment?: string;
   children: ApiNode[];
 }
@@ -204,7 +205,6 @@ interface ApiEndpoint {
   kind: "endpoint";
   type: "query" | "mutation" | "stream";
   name: string;
-  path: string[];
   comment?: string;
   arguments: ApiArgument[];
   returns: ApiType;
@@ -238,22 +238,26 @@ interface ApiTypeDeclaration {
 
 | Type | Fields | Notes |
 | --- | --- | --- |
-| `ApiNamespace` | `kind: "namespace"`, `name`, `path`, `comment?`, `children` | `name` is the last element of `path`; `children` contains namespaces and endpoints in declaration/reference order. |
-| `ApiEndpoint` | `kind: "endpoint"`, `type`, `name`, `path`, `comment?`, `arguments`, `returns` | Arguments are positional and ordered. `type` is `"query"`, `"mutation"` or `"stream"`. `returns` is the plain declared `ApiType`: the result type for a query or mutation endpoint, or the type of each streamed item for a stream endpoint (not `AsyncIterable`; client async iteration is implementation-specific). |
+| `ApiNamespace` | `kind: "namespace"`, `name`, `comment?`, `children` | `name` is the node's local name; `children` contains namespaces and endpoints in declaration/reference order. Nodes have no stored full path. |
+| `ApiEndpoint` | `kind: "endpoint"`, `type`, `name`, `comment?`, `arguments`, `returns` | Arguments are positional and ordered. `type` is `"query"`, `"mutation"` or `"stream"`. `returns` is the plain declared `ApiType`: the result type for a query or mutation endpoint, or the type of each streamed item for a stream endpoint (not `AsyncIterable`; client async iteration is implementation-specific). Nodes have no stored full path. |
 | `ApiTypeDeclaration` | `name`, `kind`, `parameters`, `comment?`, `properties?`, `type?` | `kind: "interface"` carries `properties`; `kind: "alias"` carries `type`. `parameters` lists generic parameter names in positional order (for example `["T"]`); `[]` if non-generic. |
 
 Rules and notes:
 
 - `ApiTree.entries` and every `children` array preserve the order produced by
   the implementation; clients **MUST NOT** rely on a particular ordering for
-  lookup (locate nodes by `name`/`path`).
-- Every node's `path` is the full path from its entry root, including the entry
-  name: root namespace `["Graph"]`, child namespace `["Graph", "todos"]`,
-  endpoint `["Graph", "todos", "list"]`.
-- Namespace and endpoint names and every `path` segment **MUST NOT** contain `.`
-  (U+002E), which is reserved as the endpoint URL path separator (§6.1). A graph
-  containing a dot in any name or path segment is invalid and implementations
-  **MUST** reject it when parsing or building the graph.
+  lookup. Clients locate nodes by traversing `children` by `name` and
+  accumulating the path.
+- Nodes have no stored full path. A node's endpoint/namespace path is derived
+  by walking the tree and concatenating the `name` values from the root
+  namespace through descendants. For example `Graph -> todos -> list` yields
+  the path array `["Graph", "todos", "list"]`; intermediate nodes therefore
+  have derived paths `["Graph"]` and `["Graph", "todos"]`.
+- Namespace and endpoint names (and therefore derived path segments) **MUST
+  NOT** contain `.` (U+002E), which is reserved as the endpoint URL path
+  separator (§6.1). A graph containing a dot in any namespace or endpoint name
+  is invalid and implementations **MUST** reject it when parsing or building
+  the graph.
 - An `ApiEndpoint` node discriminates on `kind: "endpoint"` and declares its
   operation type separately in `type: "query" | "mutation" | "stream"`. A
   conforming v1 endpoint **MUST** use one of those three values; missing or
@@ -292,18 +296,15 @@ Rules and notes:
     {
       "kind": "namespace",
       "name": "Graph",
-      "path": ["Graph"],
       "children": [
         {
           "kind": "namespace",
           "name": "todos",
-          "path": ["Graph", "todos"],
           "children": [
             {
               "kind": "endpoint",
               "type": "query",
               "name": "list",
-              "path": ["Graph", "todos", "list"],
               "arguments": [
                 {
                   "name": "limit",
@@ -347,7 +348,7 @@ Rules and notes:
 ```
 
 Here the `Graph` entry contains a `todos` namespace, which contains the `list`
-query endpoint with path `["Graph", "todos", "list"]`.
+query endpoint with derived path `["Graph", "todos", "list"]`.
 
 ## 4. Endpoint types and transport rules
 
@@ -362,7 +363,6 @@ three endpoint types: `"query"`, `"mutation"` and `"stream"`.
   "kind": "endpoint",
   "type": "query",
   "name": "list",
-  "path": ["Graph", "todos", "list"],
   "arguments": [],
   "returns": {
     "kind": "array",
@@ -654,8 +654,8 @@ An endpoint is addressed by:
 <apiBaseUrl without trailing slash>/<encodedSegment1>.<encodedSegment2>...
 ```
 
-where the segments are the endpoint's `path` array in order (for example
-`["Graph", "users", "byId"]` → `/api/Graph.users.byId`).
+where the segments are the endpoint's derived path segments in order (for
+example `["Graph", "users", "byId"]` → `/api/Graph.users.byId`).
 
 - Each path segment **MUST** be encoded as a URL path component (the reference
   client uses JavaScript `encodeURIComponent`), and segments are joined with
@@ -668,9 +668,10 @@ where the segments are the endpoint's `path` array in order (for example
   splits the remainder on `.`, and applies percent-decoding to each segment. An
   empty remainder yields the empty path `[]` (in core discovery, the base
   URL itself is discovery, not an endpoint).
-- Namespace and endpoint names and path segments **MUST NOT** contain `.`; a
-  graph with a dot in any name or path segment is invalid and fails at graph
-  parse/build time (§3.2). The dot is the reserved endpoint URL path separator;
+- Namespace and endpoint names (and therefore derived path segments) **MUST
+  NOT** contain `.`; a graph with a dot in any namespace or endpoint name is
+  invalid and fails at graph parse/build time (§3.2). The dot is the reserved
+  endpoint URL path separator;
   no dot escaping is defined. Standard URL path component encoding/decoding
   applies to each segment. Empty segments, trailing slashes and duplicate
   separators are not special endpoint aliases.
@@ -1118,8 +1119,8 @@ A conforming TGP v1 core server:
   plain JSON body; discovery **MUST NOT** be codec-wrapped.
 - **MUST** address endpoints by base path + dot-joined percent-encoded segments
   and decode them accordingly.
-- **MUST** reject graphs containing `.` in any namespace/endpoint name or path
-  segment at graph parse/build time (§3.2, §6.1).
+- **MUST** reject graphs containing `.` in any namespace/endpoint name (and
+  therefore derived path segments) at graph parse/build time (§3.2, §6.1).
 - **MUST** emit a valid `kind: "endpoint"` node with `type` equal to `"query"`,
   `"mutation"` or `"stream"` for every exposed endpoint, and enforce the base
   transport rules from that `type` field: query POST JSON; mutation POST-only

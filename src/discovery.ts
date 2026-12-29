@@ -84,7 +84,6 @@ export type ApiEndpointType = "query" | "mutation" | "stream";
 export interface ApiNamespace {
   kind: "namespace";
   name: string;
-  path: string[];
   comment?: string;
   children: ApiNode[];
 }
@@ -93,7 +92,6 @@ export interface ApiEndpoint {
   kind: "endpoint";
   type: ApiEndpointType;
   name: string;
-  path: string[];
   comment?: string;
   arguments: ApiArgument[];
   returns: ApiType;

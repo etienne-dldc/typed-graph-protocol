@@ -127,13 +127,11 @@ passed `TGPExecOptions` and never fetch discovery.
       {
         "kind": "namespace",
         "name": "Graph",
-        "path": ["Graph"],
         "children": [
           {
             "kind": "endpoint",
             "type": "query",
             "name": "todos",
-            "path": ["Graph", "todos"],
             "arguments": [
               {
                 "name": "limit",
