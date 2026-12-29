@@ -178,7 +178,7 @@ describe("package hygiene", () => {
     assertEquals(offenders, []);
   });
 
-  test("runtime source removes json codec, urlEncoding and old codec paths", () => {
+  test("runtime source uses folder modules and removes json codec, urlEncoding and legacy paths", () => {
     const files = collectTsFiles(resolve("src"));
     const forbidden =
       /\b(?:webCodec|TWebCodec|jsonCodec|TJsonCodec|createWebCodec|urlEncoding|internal\/web-codec|codec\/json)\b/;
@@ -192,8 +192,38 @@ describe("package hygiene", () => {
     assertEquals(offenders, []);
     assertEquals(existsSync(resolve("src/codec/json.ts")), false);
     assertEquals(existsSync(resolve("src/internal/web-codec.ts")), false);
-    assertEquals(existsSync(resolve("src/codec/web.ts")), true);
-    const webSource = readFileSync(resolve("src/codec/web.ts"), "utf8");
+    assertEquals(existsSync(resolve("src/codec/web.ts")), false);
+    assertEquals(existsSync(resolve("src/client.ts")), false);
+    assertEquals(existsSync(resolve("src/url.ts")), false);
+    for (const entry of [
+      "src/codec/web/index.ts",
+      "src/codec/web/types.ts",
+      "src/codec/web/tags.ts",
+      "src/codec/web/encode.ts",
+      "src/codec/web/decode.ts",
+      "src/codec/web/runtime.ts",
+      "src/codec/web/errors.ts",
+      "src/codec/web/helpers.ts",
+      "src/codec/web/metadata.ts",
+      "src/client/index.ts",
+      "src/client/types.ts",
+      "src/client/codec.ts",
+      "src/client/discovery-state.ts",
+      "src/client/transport.ts",
+      "src/client/refetch.ts",
+      "src/client/create-client.ts",
+      "src/url/index.ts",
+      "src/url/parse.ts",
+      "src/url/stringify.ts",
+      "src/url/get-url.ts",
+      "src/url/path.ts",
+      "src/url/compare.ts",
+      "src/url/limits.ts",
+      "src/url/types.ts",
+    ]) {
+      assertEquals(existsSync(resolve(entry)), true, `missing refactored module ${entry}`);
+    }
+    const webSource = readFileSync(resolve("src/codec/web/index.ts"), "utf8");
     assertStringIncludes(webSource, "export function webCodecEncode");
     assertStringIncludes(webSource, "export function webCodecDecode");
     assertEquals(webSource.includes("export function createWebCodec"), false);
@@ -202,6 +232,13 @@ describe("package hygiene", () => {
       false,
     );
     assertEquals(/\bexport\s+(?:interface|type)\s+TWebCodec\b/.test(webSource), false);
+    const clientSource = readFileSync(resolve("src/client/index.ts"), "utf8");
+    assertStringIncludes(clientSource, "createTGPClient");
+    assertStringIncludes(clientSource, "TGPClientOptions");
+    const urlSource = readFileSync(resolve("src/url/index.ts"), "utf8");
+    assertStringIncludes(urlSource, "stringifyJsonURL");
+    assertStringIncludes(urlSource, "parseJsonURL");
+    assertStringIncludes(urlSource, "tryBuildGetUrl");
   });
 
   test("runtime source contains no marker types or marker builtins", () => {
@@ -265,9 +302,12 @@ describe("package hygiene", () => {
     assertStringIncludes(notices, "Copyright (c) 2023 Etienne Dldc");
     assertStringIncludes(notices, "MIT License");
 
-    const urlSource = readFileSync(resolve("src/url.ts"), "utf8");
-    assertStringIncludes(urlSource, "Copyright (c) 2020 David MacCormack");
-    assertStringIncludes(urlSource, "MIT License");
+    const urlParseSource = readFileSync(resolve("src/url/parse.ts"), "utf8");
+    assertStringIncludes(urlParseSource, "Copyright (c) 2020 David MacCormack");
+    assertStringIncludes(urlParseSource, "MIT License");
+    const urlStringifySource = readFileSync(resolve("src/url/stringify.ts"), "utf8");
+    assertStringIncludes(urlStringifySource, "Copyright (c) 2020 David MacCormack");
+    assertStringIncludes(urlStringifySource, "MIT License");
   });
 
   test("CI and OIDC publish workflows are configured without token auth", () => {

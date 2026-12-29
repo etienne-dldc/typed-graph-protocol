@@ -1,6 +1,6 @@
 // Adapted from @dldc/ts-api transports/core/client.ts (MIT).
 
-import type { TCodec } from "../codec/web.ts";
+import type { TCodec } from "../codec/web/index.ts";
 import { checkResponse } from "./transport-errors.ts";
 
 export function buildTransportHeaders(
