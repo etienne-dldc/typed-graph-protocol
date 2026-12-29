@@ -265,9 +265,9 @@ this repository with vite-plus (`vp`). Its public subpath exports are:
 
 | Subpath | Purpose |
 | --- | --- |
-| `.` | Re-exports the complete public API from all subpaths. |
-| `./discovery` | Discovery document and API tree types (`TGPDiscovery`, `TGPCodecName`, `TGPGetMode`, `TGP_PROTOCOL_VERSION`), `parseDiscovery` and `fetchDiscovery`. |
-| `./client` | Direct client functions: `getDiscovery(baseUrl, options?)` with `TGPDiscoveryOptions` (`init?`), and `execQuery(baseUrl, path, args?, options?)`, `execMutation(baseUrl, path, args?, options?)`, `execStream(baseUrl, path, args?, options?)` with `TGPExecOptions` (`codec?`, `getMode?`, `temporal?`, `maxDepth?`, `maxNodes?`, `init?`). Defaults: `codec` plain JSON, `getMode` `"never"`. Exports `TGPDiscoveryOptions`, `TGPExecOptions`, `TransportError` and related types. `getDiscovery` fetches fresh discovery on every call; `execQuery`, `execMutation` and `execStream` are direct endpoint functions that never fetch discovery. |
+| `.` | Re-exports the complete public API from all subpaths, including `parseDiscovery` and `fetchDiscovery`. |
+| `./discovery` | Discovery document and API tree types (`TGPDiscovery`, `TGPCodecName`, `TGPGetMode`, `TGP_PROTOCOL_VERSION`). |
+| `./client` | Direct client and discovery functions: `getDiscovery(baseUrl, options?)` with `TGPDiscoveryOptions` (`init?`), `execQuery(baseUrl, path, args?, options?)`, `execMutation(baseUrl, path, args?, options?)`, `execStream(baseUrl, path, args?, options?)` with `TGPExecOptions` (`codec?`, `getMode?`, `temporal?`, `maxDepth?`, `maxNodes?`, `init?`), plus `parseDiscovery(value)` and `fetchDiscovery(baseUrl, init?)`. Defaults: `codec` plain JSON, `getMode` `"never"`. Exports `TGPDiscoveryOptions`, `TGPExecOptions`, `TransportError` and related types. `getDiscovery` fetches fresh discovery on every call; `execQuery`, `execMutation` and `execStream` are direct endpoint functions that never fetch discovery. |
 | `./codec/web` | The strict `web` codec standalone functions (`webCodecEncode`, `webCodecDecode`), `TWebCodecOptions`, `CodecErreur` and related types. Plain JSON is base behavior with no named codec. |
 | `./url` | AQF helpers: `stringifyJsonURL`, `parseJsonURL`, endpoint path/URL helpers and limits. |
 
@@ -278,8 +278,8 @@ import {
   execQuery,
   execStream,
   getDiscovery,
+  parseDiscovery,
 } from "typed-graph-protocol/client";
-import { parseDiscovery } from "typed-graph-protocol/discovery";
 import {
   webCodecDecode,
   webCodecEncode,
@@ -349,19 +349,21 @@ if (query !== undefined) {
 }
 ```
 
-`typed-graph-protocol/client` exports four direct functions:
-`getDiscovery(baseUrl, options?)` with `TGPDiscoveryOptions` (`init?`), and
+`typed-graph-protocol/client` exports the direct client functions
+`getDiscovery(baseUrl, options?)` with `TGPDiscoveryOptions` (`init?`),
 `execQuery(baseUrl, path, args?, options?)`,
 `execMutation(baseUrl, path, args?, options?)` and
 `execStream(baseUrl, path, args?, options?)` with `TGPExecOptions` (`codec?`,
-`getMode?`, `temporal?`, `maxDepth?`, `maxNodes?`, `init?`). `getDiscovery`
-performs a fresh `GET` discovery request on every call using `options.init` and
-does not cache or coalesce requests. The `execQuery`, `execMutation` and
-`execStream` functions are direct endpoint calls using only the passed options;
-`codec` defaults to plain JSON and `getMode` defaults to `"never"`. They never fetch discovery, never use discovery
-metadata to change codec or GET mode, and never refetch discovery after endpoint
-errors. The discovery document field is `get`; the client execution option is
-named `getMode`. Pass `{ getMode: "never" }` (the default) to keep query
+`getMode?`, `temporal?`, `maxDepth?`, `maxNodes?`, `init?`), plus the discovery
+helpers `parseDiscovery(value)` and `fetchDiscovery(baseUrl, init?)` (also
+re-exported from the package root). `getDiscovery` performs a fresh `GET`
+discovery request on every call using `options.init` and does not cache or
+coalesce requests. The `execQuery`, `execMutation` and `execStream` functions are
+direct endpoint calls using only the passed options; `codec` defaults to plain
+JSON and `getMode` defaults to `"never"`. They never fetch discovery, never use
+discovery metadata to change codec or GET mode, and never refetch discovery
+after endpoint errors. The discovery document field is `get`; the client
+execution option is named `getMode`. Pass `{ getMode: "never" }` (the default) to keep query
 endpoints on POST; `{ getMode: "urlEncoded" }` uses AQF GET with encode-once
 round-trip self-check and POST fallback; in `"emptyOnly"` mode, zero-argument
 queries use GET with no query string and non-empty arguments use POST. Clients

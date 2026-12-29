@@ -3,13 +3,11 @@ import fixture from "./fixtures/discovery-v1.json";
 import baseFixture from "./fixtures/discovery-v1-base.json";
 import {
   TGP_PROTOCOL_VERSION,
-  fetchDiscovery,
-  parseDiscovery,
   type ApiTree,
   type DiscoveryV1,
   type TGPGetMode,
 } from "typed-graph-protocol/discovery";
-import { TransportError } from "typed-graph-protocol/client";
+import { fetchDiscovery, parseDiscovery, TransportError } from "typed-graph-protocol/client";
 import { assertEquals, assertRejects, assertStringIncludes, assertThrows } from "./utils/assert.ts";
 
 const emptyApi = (): ApiTree => ({ entries: [], types: [] });
