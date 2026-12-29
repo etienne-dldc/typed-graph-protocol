@@ -2,7 +2,7 @@ import { describe, test } from "vite-plus/test";
 import fixture from "./fixtures/discovery-v1.json";
 import baseFixture from "./fixtures/discovery-v1-base.json";
 import {
-  STANDARD_PROTOCOL_VERSION,
+  TGP_PROTOCOL_VERSION,
   fetchDiscovery,
   parseDiscovery,
   type ApiTree,
@@ -15,7 +15,7 @@ const emptyApi = (): ApiTree => ({ entries: [], types: [] });
 
 function baseDiscovery(overrides: Record<string, unknown> = {}): Record<string, unknown> {
   return {
-    protocolVersion: STANDARD_PROTOCOL_VERSION,
+    protocolVersion: TGP_PROTOCOL_VERSION,
     codec: "web",
     api: emptyApi(),
     ...overrides,
@@ -33,8 +33,8 @@ async function withMockFetch<T>(impl: typeof fetch, fn: () => Promise<T>): Promi
 }
 
 describe("discovery parsing", () => {
-  test("STANDARD_PROTOCOL_VERSION is 1 and the web and base JSON fixtures parse", () => {
-    assertEquals(STANDARD_PROTOCOL_VERSION, 1);
+  test("TGP_PROTOCOL_VERSION is 1 and the web and base JSON fixtures parse", () => {
+    assertEquals(TGP_PROTOCOL_VERSION, 1);
     const parsed = parseDiscovery(fixture);
     assertEquals(parsed.protocolVersion, 1);
     assertEquals(parsed.codec, "web");
@@ -71,9 +71,9 @@ describe("discovery parsing", () => {
     assertEquals(Object.keys(parsedWithoutCodec).sort(), ["api", "protocolVersion"]);
 
     const invalid: [string, unknown, string][] = [
-      ["null", null, "Invalid standard discovery document"],
-      ["array", [], "Invalid standard discovery document"],
-      ["string", "web", "Invalid standard discovery document"],
+      ["null", null, "Invalid TGP discovery document"],
+      ["array", [], "Invalid TGP discovery document"],
+      ["string", "web", "Invalid TGP discovery document"],
       ["missing version", { codec: "web", api: emptyApi() }, "missing protocolVersion"],
       [
         "string version",
@@ -83,12 +83,12 @@ describe("discovery parsing", () => {
       [
         "NaN version",
         baseDiscovery({ protocolVersion: Number.NaN }),
-        "Unsupported standard protocol version NaN (expected 1)",
+        "Unsupported TGP protocol version NaN (expected 1)",
       ],
       [
         "version 2",
         baseDiscovery({ protocolVersion: 2 }),
-        "Unsupported standard protocol version 2 (expected 1)",
+        "Unsupported TGP protocol version 2 (expected 1)",
       ],
       ["null codec", baseDiscovery({ codec: null }), "codec must be a non-empty string"],
       ["undefined codec", baseDiscovery({ codec: undefined }), "codec must be a non-empty string"],
@@ -230,7 +230,7 @@ describe("fetchDiscovery", () => {
       const error = await assertRejects(
         () => fetchDiscovery("https://api.example.com/api"),
         Error,
-        "Invalid standard discovery document: malformed JSON",
+        "Invalid TGP discovery document: malformed JSON",
       );
       assertEquals(error.cause instanceof Error, true);
     });

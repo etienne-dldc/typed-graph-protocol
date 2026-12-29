@@ -2,8 +2,8 @@ import {
   fetchDiscovery,
   type ApiEndpointType,
   type ApiTree,
-  type TStandardCodecName,
-  type TStandardDiscovery,
+  type TGPCodecName,
+  type TGPDiscovery,
 } from "./discovery.ts";
 import { jsonCodec } from "./codec/json.ts";
 import { createWebCodec, webCodec, type TCodec } from "./codec/web.ts";
@@ -16,7 +16,7 @@ import { buildEndpointUrl, DEFAULT_MAX_URL_LENGTH, tryBuildGetUrl } from "./url.
 export { TransportError };
 export type { TTransportErrorInit } from "./internal/transport-errors.ts";
 
-export interface TStandardClientOptions {
+export interface TGPClientOptions {
   temporal?: TTemporalNamespace;
   init?: RequestInit;
   maxDepth?: number;
@@ -25,7 +25,7 @@ export interface TStandardClientOptions {
    * Codec used by direct calls when discovery is not loaded. Defaults to the
    * cached discovery codec when available, otherwise `jsonCodec`.
    */
-  codec?: TStandardCodecName;
+  codec?: TGPCodecName;
   /**
    * Use AQF GET calls for query endpoints when the round-trip self-check passes.
    * Defaults to `true`; set to `false` to force POST-only query calls.
@@ -33,31 +33,27 @@ export interface TStandardClientOptions {
   urlEncoding?: boolean;
 }
 
-export type StandardClientOptions = TStandardClientOptions;
-
-export interface TStandardClient {
+export interface TGPClient {
   readonly baseUrl: string;
-  getDiscovery(): Promise<TStandardDiscovery>;
-  refreshDiscovery(): Promise<TStandardDiscovery>;
+  getDiscovery(): Promise<TGPDiscovery>;
+  refreshDiscovery(): Promise<TGPDiscovery>;
   exec<T = unknown>(path: string[], args?: unknown[], init?: RequestInit): Promise<T>;
   query<T = unknown>(path: string[], args?: unknown[], init?: RequestInit): Promise<T>;
   mutation<T = unknown>(path: string[], args?: unknown[], init?: RequestInit): Promise<T>;
   stream<T = unknown>(path: string[], args?: unknown[], init?: RequestInit): AsyncIterable<T>;
 }
 
-export type StandardClient = TStandardClient;
-
 type TEndpointKindEntry = ApiEndpointType | "invalid";
 
-interface TStandardClientState {
-  discovery: TStandardDiscovery;
+interface TGPClientState {
+  discovery: TGPDiscovery;
   codec: TCodec;
   endpointTypes: Map<string, TEndpointKindEntry>;
 }
 
 interface TDirectCodecResolution {
   readonly codec: TCodec;
-  readonly discoveryState?: TStandardClientState;
+  readonly discoveryState?: TGPClientState;
 }
 
 function endpointPathKey(path: readonly string[]): string {
@@ -93,7 +89,7 @@ function apiEndpointTypes(api: ApiTree): Map<string, TEndpointKindEntry> {
   return types;
 }
 
-function resolveWebCodec(options: TStandardClientOptions): TCodec {
+function resolveWebCodec(options: TGPClientOptions): TCodec {
   if (
     options.temporal === undefined &&
     options.maxDepth === undefined &&
@@ -108,10 +104,7 @@ function resolveWebCodec(options: TStandardClientOptions): TCodec {
   });
 }
 
-function resolveClientCodec(
-  discovery: TStandardDiscovery,
-  options: TStandardClientOptions,
-): TCodec {
+function resolveClientCodec(discovery: TGPDiscovery, options: TGPClientOptions): TCodec {
   if (discovery.codec === "web") {
     return resolveWebCodec(options);
   }
@@ -119,8 +112,8 @@ function resolveClientCodec(
 }
 
 function resolveDirectCodec(
-  options: TStandardClientOptions,
-  cachedState: TStandardClientState | undefined,
+  options: TGPClientOptions,
+  cachedState: TGPClientState | undefined,
 ): TDirectCodecResolution {
   if (options.codec === "web") {
     return { codec: resolveWebCodec(options) };
@@ -231,9 +224,9 @@ function isClientHttpError(error: unknown): error is TransportError {
 }
 
 async function runWithDiscoveryRefetch<T>(
-  stateUsed: TStandardClientState | undefined,
+  stateUsed: TGPClientState | undefined,
   run: () => Promise<T>,
-  onClientError: (stateUsed: TStandardClientState) => Promise<void>,
+  onClientError: (stateUsed: TGPClientState) => Promise<void>,
 ): Promise<T> {
   try {
     return await run();
@@ -246,9 +239,9 @@ async function runWithDiscoveryRefetch<T>(
 }
 
 async function* runStreamWithDiscoveryRefetch<T>(
-  stateUsed: TStandardClientState | undefined,
+  stateUsed: TGPClientState | undefined,
   run: () => AsyncIterable<T>,
-  onClientError: (stateUsed: TStandardClientState) => Promise<void>,
+  onClientError: (stateUsed: TGPClientState) => Promise<void>,
 ): AsyncIterable<T> {
   try {
     yield* run();
@@ -260,15 +253,12 @@ async function* runStreamWithDiscoveryRefetch<T>(
   }
 }
 
-export function createStandardClient(
-  baseUrl: string,
-  options: TStandardClientOptions = {},
-): TStandardClient {
+export function createTGPClient(baseUrl: string, options: TGPClientOptions = {}): TGPClient {
   const urlEncoding = options.urlEncoding ?? true;
-  let state: TStandardClientState | undefined;
-  let pending: Promise<TStandardClientState> | undefined;
+  let state: TGPClientState | undefined;
+  let pending: Promise<TGPClientState> | undefined;
 
-  function loadDiscovery(force: boolean): Promise<TStandardClientState> {
+  function loadDiscovery(force: boolean): Promise<TGPClientState> {
     if (pending) {
       return pending;
     }
@@ -276,7 +266,7 @@ export function createStandardClient(
       return Promise.resolve(state);
     }
     const request = fetchDiscovery(baseUrl, options.init).then((discovery) => {
-      const next: TStandardClientState = {
+      const next: TGPClientState = {
         discovery,
         codec: resolveClientCodec(discovery, options),
         endpointTypes: apiEndpointTypes(discovery.api),
@@ -294,11 +284,11 @@ export function createStandardClient(
     return request;
   }
 
-  async function ensureState(): Promise<TStandardClientState> {
+  async function ensureState(): Promise<TGPClientState> {
     return await loadDiscovery(false);
   }
 
-  async function refetchDiscoveryAfterClientError(stateUsed: TStandardClientState): Promise<void> {
+  async function refetchDiscoveryAfterClientError(stateUsed: TGPClientState): Promise<void> {
     if (state !== stateUsed) {
       return;
     }

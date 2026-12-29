@@ -102,7 +102,7 @@ discovery is fetched:
 1. If `codec` is **absent** from discovery, the client selects plain-JSON base
    behaviour (no codec); this is valid core discovery.
 2. If `codec` is present but not a string or is whitespace-only, reject with
-   `Invalid standard discovery document: codec must be a non-empty string`
+   `Invalid TGP discovery document: codec must be a non-empty string`
    (reference message wording).
 3. If `codec` is present and not `"web"` or `"json"`, reject with
    `Unsupported codec "<name>" (expected "web" or "json")` (reference message

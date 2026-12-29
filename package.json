@@ -1,7 +1,7 @@
 {
   "name": "typed-graph-protocol",
   "version": "0.1.0",
-  "description": "Typed Graph Protocol v1: discovery types, standard client, web and JSON codecs, and AQF URL encoding",
+  "description": "Typed Graph Protocol v1: discovery types, TGP client, web and JSON codecs, and AQF URL encoding",
   "license": "MIT",
   "repository": {
     "type": "git",
