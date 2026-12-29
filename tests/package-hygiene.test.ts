@@ -10,16 +10,16 @@ import type {
 } from "typed-graph-protocol";
 import * as webCodecSubpath from "typed-graph-protocol/codec/web";
 import { webCodecDecode, webCodecEncode, CodecErreur } from "typed-graph-protocol/codec/web";
-import {
-  parseDiscovery,
-  type TGPGetMode as DiscoveryGetMode,
-} from "typed-graph-protocol/discovery";
+import * as discoverySubpath from "typed-graph-protocol/discovery";
+import type { TGPGetMode as DiscoveryGetMode } from "typed-graph-protocol/discovery";
 import * as clientSubpath from "typed-graph-protocol/client";
 import {
   execMutation,
   execQuery,
   execStream,
+  fetchDiscovery,
   getDiscovery,
+  parseDiscovery,
   TransportError,
   type TGPDiscoveryOptions,
   type TGPExecOptions,
@@ -103,14 +103,19 @@ describe("package hygiene", () => {
     assertEquals(root.CodecErreur, CodecErreur);
     assertEquals(root.TransportError, TransportError);
     assertEquals(root.parseDiscovery, parseDiscovery);
+    assertEquals(root.fetchDiscovery, fetchDiscovery);
     assertEquals(root.getDiscovery, getDiscovery);
     assertEquals(root.execQuery, execQuery);
     assertEquals(root.execMutation, execMutation);
     assertEquals(root.execStream, execStream);
+    assertEquals(clientSubpath.parseDiscovery, parseDiscovery);
+    assertEquals(clientSubpath.fetchDiscovery, fetchDiscovery);
     assertEquals(clientSubpath.getDiscovery, getDiscovery);
     assertEquals(clientSubpath.execQuery, execQuery);
     assertEquals(clientSubpath.execMutation, execMutation);
     assertEquals(clientSubpath.execStream, execStream);
+    assertEquals((discoverySubpath as Record<string, unknown>).parseDiscovery, undefined);
+    assertEquals((discoverySubpath as Record<string, unknown>).fetchDiscovery, undefined);
     for (const removed of ["createTGPClient", "TGPClient", "TGPClientOptions"]) {
       assertEquals(
         (root as Record<string, unknown>)[removed],
@@ -143,7 +148,6 @@ describe("package hygiene", () => {
     assertEquals(root.tryBuildGetUrl, tryBuildGetUrl);
     assertEquals(root.DEFAULT_MAX_URL_LENGTH, DEFAULT_MAX_URL_LENGTH);
     assertEquals(root.JSONURL_LIMITS, JSONURL_LIMITS);
-    assertEquals(typeof root.fetchDiscovery, "function");
     assertEquals(typeof root.buildEndpointUrl, "function");
     assertEquals(typeof root.jsonDeepEqual, "function");
     assertEquals(typeof root.encodePath, "function");
