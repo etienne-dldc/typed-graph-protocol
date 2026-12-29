@@ -326,6 +326,7 @@ describe("package hygiene", () => {
     const raw = readFileSync(resolve("tests/fixtures/discovery-v1.json"), "utf8");
     assertStringIncludes(raw, '"type": "query"');
     assertStringIncludes(raw, '"get": "urlEncoded"');
+    assertEquals(raw.includes('"path"'), false);
     assertEquals(raw.includes("QueryResult"), false);
     assertEquals(raw.includes("MutationResult"), false);
     assertEquals(raw.includes("StreamResult"), false);
@@ -343,6 +344,7 @@ describe("package hygiene", () => {
     assertStringIncludes(rawBase, '"type": "query"');
     assertEquals(rawBase.includes('"codec"'), false);
     assertEquals(rawBase.includes('"get"'), false);
+    assertEquals(rawBase.includes('"path"'), false);
     assertEquals(rawBase.includes("QueryResult"), false);
     const baseDiscovery = parseDiscovery(baseFixture);
     assertEquals(baseDiscovery.codec, undefined);

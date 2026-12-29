@@ -39,11 +39,13 @@ describe("discovery parsing", () => {
     assertEquals(parsed.codec, "web");
     assertEquals(parsed.get, "urlEncoded");
     assertEquals(parsed.api.entries[0].name, "Graph");
+    assertEquals(Object.hasOwn(parsed.api.entries[0], "path"), false);
     const endpoint = parsed.api.entries[0].children[0];
     assertEquals(endpoint.kind, "endpoint");
     if (endpoint.kind !== "endpoint") throw new Error("expected endpoint");
     assertEquals(endpoint.type, "query");
     assertEquals(endpoint.returns, { kind: "primitive", type: "string" });
+    assertEquals(Object.hasOwn(endpoint, "path"), false);
 
     const base = parseDiscovery(baseFixture);
     assertEquals(base.protocolVersion, 1);
@@ -53,6 +55,9 @@ describe("discovery parsing", () => {
     assertEquals(Object.hasOwn(base, "get"), false);
     assertEquals(Object.keys(base).sort(), ["api", "protocolVersion"]);
     assertEquals(base.api.entries[0].name, "Graph");
+    assertEquals(Object.hasOwn(base.api.entries[0], "path"), false);
+    const baseEndpoint = base.api.entries[0].children[0];
+    assertEquals(Object.hasOwn(baseEndpoint, "path"), false);
   });
 
   test("preserves unknown top-level fields for forward compatibility", () => {

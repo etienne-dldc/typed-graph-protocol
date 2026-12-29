@@ -7,13 +7,11 @@
       {
         "kind": "namespace",
         "name": "Graph",
-        "path": ["Graph"],
         "children": [
           {
             "kind": "endpoint",
             "type": "query",
             "name": "hello",
-            "path": ["Graph", "hello"],
             "arguments": [
               {
                 "name": "name",
@@ -27,7 +25,6 @@
             "kind": "endpoint",
             "type": "mutation",
             "name": "setName",
-            "path": ["Graph", "setName"],
             "arguments": [],
             "returns": { "kind": "primitive", "type": "boolean" }
           },
@@ -35,7 +32,6 @@
             "kind": "endpoint",
             "type": "stream",
             "name": "ticks",
-            "path": ["Graph", "ticks"],
             "arguments": [],
             "returns": { "kind": "primitive", "type": "number" }
           }
