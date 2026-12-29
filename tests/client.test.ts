@@ -2,7 +2,13 @@ import { describe, test } from "vite-plus/test";
 import { Temporal } from "temporal-polyfill";
 import fixture from "./fixtures/discovery-v1.json";
 import baseFixture from "./fixtures/discovery-v1-base.json";
-import { createTGPClient, TransportError, type TGPClient } from "typed-graph-protocol/client";
+import {
+  execMutation,
+  execQuery,
+  execStream,
+  getDiscovery,
+  TransportError,
+} from "typed-graph-protocol/client";
 import { CodecErreur, webCodecEncode } from "typed-graph-protocol/codec/web";
 import { stringifyJsonURL } from "typed-graph-protocol/url";
 import { assertEquals, assertRejects } from "./utils/assert.ts";
@@ -129,30 +135,8 @@ function assertNoDiscoveryCalls(calls: RecordedRequest[]): void {
   );
 }
 
-describe("TGP client API and discovery", () => {
-  test("createTGPClient is synchronous and exposes exactly four methods with no discovery state", () => {
-    const client = createTGPClient(BASE);
-    assertEquals((client as unknown as { then?: unknown }).then, undefined);
-    assertEquals(Object.keys(client).sort(), [
-      "execMutation",
-      "execQuery",
-      "execStream",
-      "getDiscovery",
-    ]);
-    assertEquals(typeof client.getDiscovery, "function");
-    assertEquals(typeof client.execMutation, "function");
-    assertEquals(typeof client.execQuery, "function");
-    assertEquals(typeof client.execStream, "function");
-    for (const name of ["baseUrl", "refreshDiscovery", "exec", "query", "mutation", "stream"]) {
-      assertEquals(
-        (client as unknown as Record<string, unknown>)[name],
-        undefined,
-        `unexpected client member ${name}`,
-      );
-    }
-  });
-
-  test("getDiscovery fetches fresh discovery on every call and forwards init", async () => {
+describe("client discovery function", () => {
+  test("getDiscovery fetches fresh discovery on every call with per-call init", async () => {
     let discoveryRequests = 0;
     await withMockFetch(
       (input, init) => {
@@ -162,11 +146,9 @@ describe("TGP client API and discovery", () => {
         return Response.json(discoveryRequests === 1 ? fixture : baseFixture);
       },
       async (calls) => {
-        const client = createTGPClient(BASE, {
-          init: { headers: { Authorization: "Bearer secret" } },
+        const first = await getDiscovery(BASE, {
+          init: { headers: { Authorization: "Bearer first" } },
         });
-
-        const first = await client.getDiscovery();
         assertEquals(first.codec, "web");
         assertEquals(first.get, "urlEncoded");
         assertEquals(discoveryRequests, 1);
@@ -174,9 +156,11 @@ describe("TGP client API and discovery", () => {
         assertEquals(calls[0].url, BASE);
         assertEquals(calls[0].method, "GET");
         assertEquals(calls[0].headers.get("accept"), "application/json");
-        assertEquals(calls[0].headers.get("authorization"), "Bearer secret");
+        assertEquals(calls[0].headers.get("authorization"), "Bearer first");
 
-        const second = await client.getDiscovery();
+        const second = await getDiscovery(BASE, {
+          init: { headers: { Authorization: "Bearer second" } },
+        });
         assertEquals(second.codec, undefined);
         assertEquals(Object.hasOwn(second, "codec"), false);
         assertEquals(discoveryRequests, 2);
@@ -184,7 +168,7 @@ describe("TGP client API and discovery", () => {
         assertEquals(calls[1].url, BASE);
         assertEquals(calls[1].method, "GET");
         assertEquals(calls[1].headers.get("accept"), "application/json");
-        assertEquals(calls[1].headers.get("authorization"), "Bearer secret");
+        assertEquals(calls[1].headers.get("authorization"), "Bearer second");
       },
     );
   });
@@ -202,15 +186,11 @@ describe("TGP client API and discovery", () => {
         return Response.json(baseFixture);
       },
       async () => {
-        const client = createTGPClient(BASE);
-        const error = await assertRejects<TransportError>(
-          () => client.getDiscovery(),
-          TransportError,
-        );
+        const error = await assertRejects<TransportError>(() => getDiscovery(BASE), TransportError);
         assertEquals(error.status, 503);
         assertEquals(error.message, "temporary");
 
-        const [first, second] = await Promise.all([client.getDiscovery(), client.getDiscovery()]);
+        const [first, second] = await Promise.all([getDiscovery(BASE), getDiscovery(BASE)]);
         assertEquals(first.protocolVersion, 1);
         assertEquals(second.protocolVersion, 1);
         assertEquals(discoveryRequests, 3);
@@ -219,8 +199,8 @@ describe("TGP client API and discovery", () => {
   });
 });
 
-describe("client direct query and mutation transport", () => {
-  test("default client uses plain JSON POST with get never and zero discovery requests", async () => {
+describe("direct query and mutation operations", () => {
+  test("default options use plain JSON POST with getMode never and zero discovery requests", async () => {
     const args = ["Ada", 10];
     await withMockFetch(
       (input, init) => {
@@ -238,11 +218,10 @@ describe("client direct query and mutation transport", () => {
         throw new Error(`unexpected request ${req.url}`);
       },
       async (calls) => {
-        const client = createTGPClient(BASE);
-        const queryPromise = client.execQuery(["Graph", "hello"], args);
+        const queryPromise = execQuery(BASE, ["Graph", "hello"], args);
         assertEquals(typeof queryPromise.then, "function");
         assertEquals(await queryPromise, { greeting: "Hi Ada" });
-        assertEquals(await client.execMutation(["Graph", "setName"], args), true);
+        assertEquals(await execMutation(BASE, ["Graph", "setName"], args), true);
         assertEquals(calls.length, 2);
         assertNoDiscoveryCalls(calls);
         assertEquals(calls[0].method, "POST");
@@ -258,7 +237,52 @@ describe("client direct query and mutation transport", () => {
     );
   });
 
-  test("configured web codec query GET encodes arguments, forwards headers/signal and decodes results", async () => {
+  test("options are resolved per call without retained state", async () => {
+    const args = ["Ada", 10];
+    let endpointCalls = 0;
+    await withMockFetch(
+      (input, init) => {
+        const req = record(input, init);
+        if (isDiscoveryUrl(req.url)) throw new Error("unexpected discovery request");
+        endpointCalls += 1;
+        if (endpointCalls === 1) return envelopeResponse("web-get");
+        if (endpointCalls === 2) return jsonResponse("plain-post");
+        if (endpointCalls === 3) return jsonResponse("plain-get");
+        return envelopeResponse("web-post");
+      },
+      async (calls) => {
+        assertEquals(
+          await execQuery(BASE, ["Graph", "hello"], args, {
+            codec: "web",
+            getMode: "urlEncoded",
+          }),
+          "web-get",
+        );
+        assertEquals(calls[0].method, "GET");
+        assertEquals(calls[0].url, `${BASE}/Graph.hello?${stringifyJsonURL(webCodecEncode(args))}`);
+
+        assertEquals(await execQuery(BASE, ["Graph", "hello"], args), "plain-post");
+        assertEquals(calls[1].method, "POST");
+        assertEquals(calls[1].url, `${BASE}/Graph.hello`);
+        assertEquals(calls[1].body, JSON.stringify(args));
+
+        assertEquals(
+          await execQuery(BASE, ["Graph", "hello"], args, { getMode: "urlEncoded" }),
+          "plain-get",
+        );
+        assertEquals(calls[2].method, "GET");
+        assertEquals(calls[2].url, `${BASE}/Graph.hello?${stringifyJsonURL(args)}`);
+
+        assertEquals(await execQuery(BASE, ["Graph", "hello"], args, { codec: "web" }), "web-post");
+        assertEquals(calls[3].method, "POST");
+        assertEquals(calls[3].body, JSON.stringify(webCodecEncode(args)));
+        assertEquals(calls.length, 4);
+        assertNoDiscoveryCalls(calls);
+      },
+    );
+  });
+
+  test("web codec query GET encodes arguments, forwards per-call init headers/signal and decodes results", async () => {
     const args = ["foo", 123];
     const resultValue = {
       date: new Date("2024-01-15T00:00:00.000Z"),
@@ -273,10 +297,13 @@ describe("client direct query and mutation transport", () => {
       },
       async (calls) => {
         const controller = new AbortController();
-        const client = createTGPClient(BASE, { codec: "web", get: "urlEncoded" });
-        const result = await client.execQuery<any>(["Graph", "hello"], args, {
-          headers: { Authorization: "Bearer secret" },
-          signal: controller.signal,
+        const result = await execQuery<any>(BASE, ["Graph", "hello"], args, {
+          codec: "web",
+          getMode: "urlEncoded",
+          init: {
+            headers: { Authorization: "Bearer secret" },
+            signal: controller.signal,
+          },
         });
         assertEquals(result.date instanceof Date, true);
         assertEquals(result.date.toISOString(), resultValue.date.toISOString());
@@ -300,7 +327,7 @@ describe("client direct query and mutation transport", () => {
     );
   });
 
-  test("configured web codec mutation POST sends codec-encoded args body and decodes result", async () => {
+  test("web codec mutation POST sends codec-encoded args body and decodes result", async () => {
     await withMockFetch(
       (input, init) => {
         const req = record(input, init);
@@ -308,8 +335,11 @@ describe("client direct query and mutation transport", () => {
         return envelopeResponse(true);
       },
       async (calls) => {
-        const client = createTGPClient(BASE, { codec: "web", get: "urlEncoded" });
-        const result = await client.execMutation<boolean>(["Graph", "hello"], ["keep"]);
+        const result = await execMutation<boolean>(BASE, ["Graph", "hello"], ["keep"], {
+          codec: "web",
+          getMode: "urlEncoded",
+          init: { headers: { "X-Test": "one" } },
+        });
         assertEquals(result, true);
         assertEquals(calls.length, 1);
         assertNoDiscoveryCalls(calls);
@@ -318,11 +348,12 @@ describe("client direct query and mutation transport", () => {
         assertEquals(endpointCall.url, `${BASE}/Graph.hello`);
         assertEquals(endpointCall.body, JSON.stringify(webCodecEncode(["keep"])));
         assertEquals(endpointCall.headers.get("content-type"), "application/json");
+        assertEquals(endpointCall.headers.get("x-test"), "one");
       },
     );
   });
 
-  test("execQuery honors explicit get never, emptyOnly and urlEncoded with plain JSON", async () => {
+  test("execQuery honors explicit getMode never, emptyOnly and urlEncoded with plain JSON", async () => {
     const args = ["Ada", 10];
     await withMockFetch(
       (input, init) => {
@@ -331,30 +362,35 @@ describe("client direct query and mutation transport", () => {
         return jsonResponse({ ok: true });
       },
       async (calls) => {
-        const neverClient = createTGPClient(BASE, { get: "never" });
-        assertEquals(await neverClient.execQuery(["Graph", "hello"], args), { ok: true });
+        assertEquals(await execQuery(BASE, ["Graph", "hello"], args, { getMode: "never" }), {
+          ok: true,
+        });
         assertEquals(calls.length, 1);
         assertEquals(calls[0].method, "POST");
         assertEquals(calls[0].url, `${BASE}/Graph.hello`);
         assertEquals(calls[0].body, JSON.stringify(args));
 
-        const urlEncodedClient = createTGPClient(BASE, { get: "urlEncoded" });
-        assertEquals(await urlEncodedClient.execQuery(["Graph", "hello"], args), { ok: true });
+        assertEquals(await execQuery(BASE, ["Graph", "hello"], args, { getMode: "urlEncoded" }), {
+          ok: true,
+        });
         assertEquals(calls.length, 2);
         assertEquals(calls[1].method, "GET");
         assertEquals(calls[1].url, `${BASE}/Graph.hello?${stringifyJsonURL(args)}`);
         assertEquals(calls[1].body, undefined);
         assertEquals(calls[1].headers.get("content-type"), "application/json");
 
-        const emptyOnlyClient = createTGPClient(BASE, { get: "emptyOnly" });
-        assertEquals(await emptyOnlyClient.execQuery(["Graph", "hello"], []), { ok: true });
+        assertEquals(await execQuery(BASE, ["Graph", "hello"], [], { getMode: "emptyOnly" }), {
+          ok: true,
+        });
         assertEquals(calls.length, 3);
         assertEquals(calls[2].method, "GET");
         assertEquals(calls[2].url, `${BASE}/Graph.hello`);
         assertEquals(new URL(calls[2].url).search, "");
         assertEquals(calls[2].body, undefined);
 
-        assertEquals(await emptyOnlyClient.execQuery(["Graph", "hello"], args), { ok: true });
+        assertEquals(await execQuery(BASE, ["Graph", "hello"], args, { getMode: "emptyOnly" }), {
+          ok: true,
+        });
         assertEquals(calls.length, 4);
         assertEquals(calls[3].method, "POST");
         assertEquals(calls[3].url, `${BASE}/Graph.hello`);
@@ -375,14 +411,15 @@ describe("client direct query and mutation transport", () => {
       },
       async (calls) => {
         const controller = new AbortController();
-        const client = createTGPClient(BASE, { codec: "web", get: "emptyOnly" });
-        assertEquals(
-          await client.execQuery(["Graph", "hello"], [], {
+        const result = await execQuery(BASE, ["Graph", "hello"], [], {
+          codec: "web",
+          getMode: "emptyOnly",
+          init: {
             headers: { Authorization: "Bearer secret" },
             signal: controller.signal,
-          }),
-          "empty-get",
-        );
+          },
+        });
+        assertEquals(result, "empty-get");
         let last = calls[calls.length - 1];
         assertEquals(last.method, "GET");
         assertEquals(last.url, `${BASE}/Graph.hello`);
@@ -392,7 +429,13 @@ describe("client direct query and mutation transport", () => {
         assertEquals(last.headers.get("authorization"), "Bearer secret");
         assertEquals(last.init?.signal, controller.signal);
 
-        assertEquals(await client.execQuery(["Graph", "hello"], args), "post");
+        assertEquals(
+          await execQuery(BASE, ["Graph", "hello"], args, {
+            codec: "web",
+            getMode: "emptyOnly",
+          }),
+          "post",
+        );
         last = calls[calls.length - 1];
         assertEquals(last.method, "POST");
         assertEquals(last.url, `${BASE}/Graph.hello`);
@@ -414,8 +457,13 @@ describe("client direct query and mutation transport", () => {
         return envelopeResponse("ok");
       },
       async (calls) => {
-        const client = createTGPClient(BASE, { codec: "web", get: "urlEncoded" });
-        assertEquals(await client.execQuery<string>(["Graph", "hello"], args), "ok");
+        assertEquals(
+          await execQuery<string>(BASE, ["Graph", "hello"], args, {
+            codec: "web",
+            getMode: "urlEncoded",
+          }),
+          "ok",
+        );
         assertEquals(calls.length, 1);
         assertNoDiscoveryCalls(calls);
         const endpointCall = calls[0];
@@ -439,8 +487,12 @@ describe("client direct query and mutation transport", () => {
           return jsonResponse("ok");
         },
         async (calls) => {
-          const client = createTGPClient(BASE, { get: "urlEncoded" });
-          assertEquals(await client.execQuery<string>(["Graph", "hello"], args), "ok");
+          assertEquals(
+            await execQuery<string>(BASE, ["Graph", "hello"], args, {
+              getMode: "urlEncoded",
+            }),
+            "ok",
+          );
           assertEquals(calls.length, 1);
           assertNoDiscoveryCalls(calls);
           const endpointCall = calls[0];
@@ -453,7 +505,7 @@ describe("client direct query and mutation transport", () => {
     }
   });
 
-  test("configured web codec honors maxDepth and maxNodes options without discovery", async () => {
+  test("web codec honors per-call maxDepth and maxNodes options without discovery", async () => {
     const deepResult = { a: { b: { c: "ok" } } };
     await withMockFetch(
       (input, init) => {
@@ -462,22 +514,26 @@ describe("client direct query and mutation transport", () => {
         return envelopeResponse(deepResult);
       },
       async (calls) => {
-        const shallow = createTGPClient(BASE, { codec: "web", maxDepth: 2 });
-        const depthError = await assertRejects(() => shallow.execQuery(["Graph", "hello"], ["x"]));
+        const depthError = await assertRejects(() =>
+          execQuery(BASE, ["Graph", "hello"], ["x"], { codec: "web", maxDepth: 2 }),
+        );
         assertEquals(CodecErreur.get(depthError)?.code, "MaxDepthExceeded");
 
-        const fewNodes = createTGPClient(BASE, { codec: "web", maxNodes: 1 });
-        const nodesError = await assertRejects(() => fewNodes.execQuery(["Graph", "hello"], ["x"]));
+        const nodesError = await assertRejects(() =>
+          execQuery(BASE, ["Graph", "hello"], ["x"], { codec: "web", maxNodes: 1 }),
+        );
         assertEquals(CodecErreur.get(nodesError)?.code, "MaxNodesExceeded");
 
-        const normal = createTGPClient(BASE, { codec: "web" });
-        assertEquals(await normal.execQuery(["Graph", "hello"], ["x"]), deepResult);
+        assertEquals(
+          await execQuery(BASE, ["Graph", "hello"], ["x"], { codec: "web" }),
+          deepResult,
+        );
         assertNoDiscoveryCalls(calls);
       },
     );
   });
 
-  test("configured web codec honors injected Temporal and rejects unavailable constructors", async () => {
+  test("web codec honors injected Temporal and rejects unavailable constructors per call", async () => {
     const dateValue = Temporal.PlainDate.from("2024-01-15");
     await withMockFetch(
       (input, init) => {
@@ -487,16 +543,16 @@ describe("client direct query and mutation transport", () => {
       },
       async (calls) => {
         await withoutGlobalTemporal(async () => {
-          const injected = createTGPClient(BASE, {
+          const decoded = await execQuery<Temporal.PlainDate>(BASE, ["Graph", "hello"], ["x"], {
             codec: "web",
             temporal: Temporal as any,
           });
-          const decoded = await injected.execQuery<Temporal.PlainDate>(["Graph", "hello"], ["x"]);
           assertEquals(decoded instanceof Temporal.PlainDate, true);
           assertEquals(decoded.toString(), "2024-01-15");
 
-          const missing = createTGPClient(BASE, { codec: "web" });
-          const error = await assertRejects(() => missing.execQuery(["Graph", "hello"], ["x"]));
+          const error = await assertRejects(() =>
+            execQuery(BASE, ["Graph", "hello"], ["x"], { codec: "web" }),
+          );
           assertEquals(CodecErreur.get(error)?.code, "TemporalUnavailable");
         });
         assertNoDiscoveryCalls(calls);
@@ -513,8 +569,10 @@ describe("client direct query and mutation transport", () => {
         return jsonResponse(deepResult);
       },
       async (calls) => {
-        const permissive = createTGPClient(BASE, { maxDepth: 1, maxNodes: 1 });
-        assertEquals(await permissive.execQuery(["Graph", "hello"], ["x"]), deepResult);
+        assertEquals(
+          await execQuery(BASE, ["Graph", "hello"], ["x"], { maxDepth: 1, maxNodes: 1 }),
+          deepResult,
+        );
         assertEquals(calls.length, 1);
         assertNoDiscoveryCalls(calls);
       },
@@ -572,9 +630,8 @@ describe("client direct query and mutation transport", () => {
           return testCase.response();
         },
         async (calls) => {
-          const client = createTGPClient(BASE, { codec: "web" });
           const error = await assertRejects<TransportError>(
-            () => client.execQuery(["Graph", "hello"], ["x"]),
+            () => execQuery(BASE, ["Graph", "hello"], ["x"], { codec: "web" }),
             TransportError,
           );
           assertEquals(error.status, testCase.status, testCase.label);
@@ -592,19 +649,19 @@ describe("client direct query and mutation transport", () => {
   test("4xx endpoint errors never trigger discovery requests for query, mutation or stream", async () => {
     const scenarios: {
       label: string;
-      invoke: (client: TGPClient) => Promise<unknown>;
+      invoke: () => Promise<unknown>;
     }[] = [
       {
         label: "query",
-        invoke: (client) => client.execQuery(["Graph", "hello"], ["x"]),
+        invoke: () => execQuery(BASE, ["Graph", "hello"], ["x"]),
       },
       {
         label: "mutation",
-        invoke: (client) => client.execMutation(["Graph", "hello"], ["x"]),
+        invoke: () => execMutation(BASE, ["Graph", "hello"], ["x"]),
       },
       {
         label: "stream",
-        invoke: (client) => collectStream(client.execStream(["Graph", "hello"], ["x"])),
+        invoke: () => collectStream(execStream(BASE, ["Graph", "hello"], ["x"])),
       },
     ];
 
@@ -622,9 +679,8 @@ describe("client direct query and mutation transport", () => {
           return jsonResponse({ message: "direct failure" }, 404, "Not Found");
         },
         async () => {
-          const client = createTGPClient(BASE);
           const error = await assertRejects<TransportError>(
-            () => scenario.invoke(client),
+            () => scenario.invoke(),
             TransportError,
           );
           assertEquals(error.status, 404, scenario.label);
@@ -637,7 +693,7 @@ describe("client direct query and mutation transport", () => {
   });
 });
 
-describe("client streaming transport", () => {
+describe("direct streaming operations", () => {
   test("execStream POSTs encoded args and parses chunked SSE with CRLF, comments, multiline data and unnamed events", async () => {
     const first = new Date("2024-01-15T00:00:00.000Z");
     const second = "héllo 🚀";
@@ -657,8 +713,9 @@ describe("client streaming transport", () => {
         return sseResponse(bytes, [1, 2, 3, 5, 7, 11, 1]);
       },
       async (calls) => {
-        const client = createTGPClient(BASE, { codec: "web" });
-        const values = await collectStream<any>(client.execStream(["Graph", "ticks"], ["ab"]));
+        const values = await collectStream<any>(
+          execStream(BASE, ["Graph", "ticks"], ["ab"], { codec: "web" }),
+        );
         assertEquals(values.length, 4);
         assertEquals(values[0] instanceof Date, true);
         assertEquals(values[0].toISOString(), first.toISOString());
@@ -692,9 +749,8 @@ describe("client streaming transport", () => {
           return sseResponse(raw);
         },
         async (calls) => {
-          const client = createTGPClient(BASE, { codec: "web" });
           caught = await assertRejects<TransportError>(
-            () => collectStream(client.execStream(["Graph", "ticks"])),
+            () => collectStream(execStream(BASE, ["Graph", "ticks"], [], { codec: "web" })),
             TransportError,
           );
           assertEquals(caught.message, expectedMessage);
@@ -737,10 +793,11 @@ describe("client streaming transport", () => {
         return sseResponse(raw);
       },
       async (calls) => {
-        const client = createTGPClient(BASE, { codec: "web" });
         const values: number[] = [];
         const error = await assertRejects<TransportError>(async () => {
-          for await (const value of client.execStream<number>(["Graph", "ticks"])) {
+          for await (const value of execStream<number>(BASE, ["Graph", "ticks"], [], {
+            codec: "web",
+          })) {
             values.push(value);
           }
         }, TransportError);
@@ -765,10 +822,9 @@ describe("client streaming transport", () => {
           return sseResponse(raw);
         },
         async (calls) => {
-          const client = createTGPClient(BASE, { codec: "web" });
           let caught: unknown;
           try {
-            await collectStream(client.execStream(["Graph", "ticks"]));
+            await collectStream(execStream(BASE, ["Graph", "ticks"], [], { codec: "web" }));
           } catch (error) {
             caught = error;
           }
@@ -797,9 +853,8 @@ describe("client streaming transport", () => {
         );
       },
       async (calls) => {
-        const client = createTGPClient(BASE, { codec: "web" });
         const error = await assertRejects<TransportError>(
-          () => collectStream(client.execStream(["Graph", "ticks"])),
+          () => collectStream(execStream(BASE, ["Graph", "ticks"], [], { codec: "web" })),
           TransportError,
         );
         assertEquals(error.status, 405);
@@ -820,9 +875,8 @@ describe("client streaming transport", () => {
         return new Response(null, { status: 200 });
       },
       async (calls) => {
-        const client = createTGPClient(BASE, { codec: "web" });
         await assertRejects(
-          () => collectStream(client.execStream(["Graph", "ticks"])),
+          () => collectStream(execStream(BASE, ["Graph", "ticks"], [], { codec: "web" })),
           Error,
           "SSE response has no body",
         );
@@ -844,8 +898,9 @@ describe("client streaming transport", () => {
         return sseResponse(bytes, [1, 1, 2, 1]);
       },
       async (calls) => {
-        const client = createTGPClient(BASE, { codec: "web" });
-        const values = await collectStream<string>(client.execStream(["Graph", "ticks"]));
+        const values = await collectStream<string>(
+          execStream(BASE, ["Graph", "ticks"], [], { codec: "web" }),
+        );
         assertEquals(values, ["cr", "lf"]);
         assertEquals(calls.length, 1);
         assertNoDiscoveryCalls(calls);
@@ -863,9 +918,8 @@ describe("client streaming transport", () => {
         return sseResponse(bytes, [1, 2, 1, 3]);
       },
       async (calls) => {
-        const client = createTGPClient(BASE);
         const error = await assertRejects<TransportError>(
-          () => collectStream(client.execStream(["Graph", "hello"], [1])),
+          () => collectStream(execStream(BASE, ["Graph", "hello"], [1])),
           TransportError,
         );
         assertEquals(error.message, "bom failure");
@@ -890,8 +944,7 @@ describe("client streaming transport", () => {
         return sseResponse(bytes, [2, 1, 3, 4, 1]);
       },
       async (calls) => {
-        const client = createTGPClient(BASE);
-        const values = await collectStream<unknown>(client.execStream(["Graph", "anything"], []));
+        const values = await collectStream<unknown>(execStream(BASE, ["Graph", "anything"], []));
         assertEquals(values, [1, "a:b", [1, 2]]);
         assertEquals(calls.length, 1);
         assertNoDiscoveryCalls(calls);
@@ -911,8 +964,7 @@ describe("client streaming transport", () => {
         return sseResponse(raw);
       },
       async (calls) => {
-        const client = createTGPClient(BASE);
-        const stream = client.execStream(["Graph", "hello"], [1]);
+        const stream = execStream(BASE, ["Graph", "hello"], [1]);
         assertEquals(
           typeof (stream as { [Symbol.asyncIterator]?: unknown })[Symbol.asyncIterator],
           "function",

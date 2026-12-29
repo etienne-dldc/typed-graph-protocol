@@ -3,7 +3,11 @@ import { join, resolve } from "node:path";
 import { describe, test } from "vite-plus/test";
 import pkg from "../package.json";
 import * as root from "typed-graph-protocol";
-import type { TGPGetMode } from "typed-graph-protocol";
+import type {
+  TGPDiscoveryOptions as RootTGPDiscoveryOptions,
+  TGPExecOptions as RootTGPExecOptions,
+  TGPGetMode,
+} from "typed-graph-protocol";
 import * as webCodecSubpath from "typed-graph-protocol/codec/web";
 import { webCodecDecode, webCodecEncode, CodecErreur } from "typed-graph-protocol/codec/web";
 import {
@@ -11,7 +15,15 @@ import {
   type TGPGetMode as DiscoveryGetMode,
 } from "typed-graph-protocol/discovery";
 import * as clientSubpath from "typed-graph-protocol/client";
-import { createTGPClient, TransportError } from "typed-graph-protocol/client";
+import {
+  execMutation,
+  execQuery,
+  execStream,
+  getDiscovery,
+  TransportError,
+  type TGPDiscoveryOptions,
+  type TGPExecOptions,
+} from "typed-graph-protocol/client";
 import {
   DEFAULT_MAX_URL_LENGTH,
   JSONURL_LIMITS,
@@ -91,8 +103,41 @@ describe("package hygiene", () => {
     assertEquals(root.CodecErreur, CodecErreur);
     assertEquals(root.TransportError, TransportError);
     assertEquals(root.parseDiscovery, parseDiscovery);
-    assertEquals(root.createTGPClient, createTGPClient);
-    assertEquals(clientSubpath.createTGPClient, createTGPClient);
+    assertEquals(root.getDiscovery, getDiscovery);
+    assertEquals(root.execQuery, execQuery);
+    assertEquals(root.execMutation, execMutation);
+    assertEquals(root.execStream, execStream);
+    assertEquals(clientSubpath.getDiscovery, getDiscovery);
+    assertEquals(clientSubpath.execQuery, execQuery);
+    assertEquals(clientSubpath.execMutation, execMutation);
+    assertEquals(clientSubpath.execStream, execStream);
+    for (const removed of ["createTGPClient", "TGPClient", "TGPClientOptions"]) {
+      assertEquals(
+        (root as Record<string, unknown>)[removed],
+        undefined,
+        `unexpected removed root client export ${removed}`,
+      );
+      assertEquals(
+        (clientSubpath as Record<string, unknown>)[removed],
+        undefined,
+        `unexpected removed client subpath export ${removed}`,
+      );
+    }
+    const discoveryOptions: TGPDiscoveryOptions = { init: { method: "GET" } };
+    const rootDiscoveryOptions: RootTGPDiscoveryOptions = discoveryOptions;
+    const clientDiscoveryOptions: TGPDiscoveryOptions = rootDiscoveryOptions;
+    const execOptions: TGPExecOptions = {
+      codec: "web",
+      getMode: "urlEncoded",
+      maxDepth: 4,
+      maxNodes: 10,
+      init: { headers: { Authorization: "Bearer test" } },
+    };
+    const rootExecOptions: RootTGPExecOptions = execOptions;
+    const clientExecOptions: TGPExecOptions = rootExecOptions;
+    assertEquals(clientDiscoveryOptions.init?.method, "GET");
+    assertEquals(clientExecOptions.codec, "web");
+    assertEquals(clientExecOptions.getMode, "urlEncoded");
     assertEquals(root.stringifyJsonURL, stringifyJsonURL);
     assertEquals(root.parseJsonURL, parseJsonURL);
     assertEquals(root.tryBuildGetUrl, tryBuildGetUrl);
@@ -195,6 +240,7 @@ describe("package hygiene", () => {
     assertEquals(existsSync(resolve("src/codec/web.ts")), false);
     assertEquals(existsSync(resolve("src/codec/web/runtime.ts")), false);
     assertEquals(existsSync(resolve("src/client.ts")), false);
+    assertEquals(existsSync(resolve("src/client/create-client.ts")), false);
     assertEquals(existsSync(resolve("src/client/discovery-state.ts")), false);
     assertEquals(existsSync(resolve("src/client/refetch.ts")), false);
     assertEquals(existsSync(resolve("src/url.ts")), false);
@@ -210,9 +256,10 @@ describe("package hygiene", () => {
       "src/codec/web/metadata.ts",
       "src/client/index.ts",
       "src/client/types.ts",
+      "src/client/discovery.ts",
       "src/client/codec.ts",
+      "src/client/operations.ts",
       "src/client/transport.ts",
-      "src/client/create-client.ts",
       "src/url/index.ts",
       "src/url/parse.ts",
       "src/url/stringify.ts",
@@ -234,20 +281,22 @@ describe("package hygiene", () => {
     );
     assertEquals(/\bexport\s+(?:interface|type)\s+TWebCodec\b/.test(webSource), false);
     const clientSource = readFileSync(resolve("src/client/index.ts"), "utf8");
-    assertStringIncludes(clientSource, "createTGPClient");
-    assertStringIncludes(clientSource, "TGPClientOptions");
-    const client = createTGPClient("https://api.example.com/api");
-    assertEquals(Object.keys(client).sort(), [
-      "execMutation",
-      "execQuery",
-      "execStream",
+    for (const exported of [
       "getDiscovery",
-    ]);
-    for (const removed of ["baseUrl", "refreshDiscovery", "exec", "query", "mutation", "stream"]) {
+      "execQuery",
+      "execMutation",
+      "execStream",
+      "TGPDiscoveryOptions",
+      "TGPExecOptions",
+    ]) {
+      assertStringIncludes(clientSource, exported);
+    }
+    for (const file of collectTsFiles(resolve("src/client"))) {
+      const source = readFileSync(file, "utf8");
       assertEquals(
-        (client as unknown as Record<string, unknown>)[removed],
-        undefined,
-        `unexpected client member ${removed}`,
+        /\b(?:createTGPClient|TGPClient|TGPClientOptions)\b/.test(source),
+        false,
+        `unexpected removed client symbol in ${file}`,
       );
     }
     const urlSource = readFileSync(resolve("src/url/index.ts"), "utf8");

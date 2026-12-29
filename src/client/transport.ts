@@ -30,7 +30,7 @@ async function getJson<T>(url: URL, init: RequestInit | undefined, codec: TCodec
   return decodeJsonResponse<T>(response, codec);
 }
 
-export async function execQuery<T>(
+export async function sendQuery<T>(
   baseUrl: string,
   path: string[],
   args: unknown[],
@@ -54,7 +54,7 @@ export async function execQuery<T>(
   return await postEncodedJson<T>(buildEndpointUrl(baseUrl, path), encodedArgs, init, codec);
 }
 
-export async function execMutation<T>(
+export async function sendMutation<T>(
   baseUrl: string,
   path: string[],
   args: unknown[],
@@ -65,7 +65,7 @@ export async function execMutation<T>(
   return postEncodedJson<T>(buildEndpointUrl(baseUrl, path), encodedArgs, init, codec);
 }
 
-export async function* execStream<T>(
+export async function* sendStream<T>(
   baseUrl: string,
   path: string[],
   args: unknown[],

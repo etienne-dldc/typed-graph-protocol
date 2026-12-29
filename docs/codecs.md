@@ -123,13 +123,16 @@ Validation rules when discovery is fetched:
    `Invalid TGP discovery document: get must be "never", "emptyOnly" or "urlEncoded"`
    (see [URL encoding specification](url-encoding.md#2-discovery-field-get)).
 
-The package client supports the `"web"` codec name. Its direct endpoint calls
-use only the configured `codec` option (`"web"` or omitted for the plain-JSON
-base); `getDiscovery()` validates the discovery document including `codec` but
-does not configure direct-call behavior. An empty string or whitespace-only
-value is never treated as the absent field. A client **MUST NOT** silently fall
-back to plain-JSON behaviour when a fetched `codec` value is present but invalid
-or unsupported.
+The package client supports the `"web"` codec name. Its direct functions
+`execQuery(baseUrl, path, args?, options?)`,
+`execMutation(baseUrl, path, args?, options?)` and
+`execStream(baseUrl, path, args?, options?)` use only the passed
+`TGPExecOptions.codec` option (`"web"` or omitted for the plain-JSON base);
+`getDiscovery(baseUrl, options)` validates the discovery document including
+`codec` but does not configure direct-call behavior. An empty string or
+whitespace-only value is never treated as the absent field. A client **MUST
+NOT** silently fall back to plain-JSON behaviour when a fetched `codec` value is
+present but invalid or unsupported.
 
 ### 2.3 Server codec configuration and closed enum
 
@@ -626,29 +629,31 @@ A conforming TGP v1 client implementing the codec extension:
   between `codec` and `api`; validation order is `protocolVersion`, then
   `codec` when present, then `get` when present, then `api`. It is not required
   to validate `api` nodes or schema details.
-- **MUST** support the `"web"` codec and use the configured `"web"` codec (or
-  omitted codec for the plain-JSON base) for direct endpoint calls and
-  codec-aware error payloads; discovery is always parsed as plain JSON. The
-  package client's `getDiscovery()` validates optional `codec` metadata, while
-  its direct calls (`execQuery()`, `execMutation()`, `execStream()`) never fetch
-  discovery or select a codec from it.
+- **MUST** support the `"web"` codec and use the passed `TGPExecOptions.codec`
+  option (`"web"`, or omitted for the plain-JSON base) for direct endpoint calls
+  and codec-aware error payloads; discovery is always parsed as plain JSON. The
+  package client's `getDiscovery(baseUrl, options)` validates optional `codec`
+  metadata, while its direct functions `execQuery`, `execMutation` and
+  `execStream` never fetch discovery or select a codec from it.
 - **MUST** encode the arguments array once with the configured `web` codec (or
   use plain JSON in base mode), send it as JSON text in POST bodies (or the GET
-  form allowed by the URL encoding specification and the configured `get`
-  mode), parse JSON endpoint responses with the active encoding, and decode SSE
-  item/error data with the active encoding.
+  form allowed by the URL encoding specification and the configured `getMode`
+  option), parse JSON endpoint responses with the active encoding, and decode
+  SSE item/error data with the active encoding.
 - **MUST** handle HTTP error responses by decoding with the `web` codec when
   active and safely falling back to raw parsed/plain JSON `{ message, code? }`
   extraction; **SHOULD** surface transport status, message, optional code and
   body. For streams, distinguish pre-stream HTTP status errors from SSE `error`
   events as specified in core and §6.2.
-- The package client does not cache discovery: `getDiscovery()` fetches fresh
-  discovery on every call, and direct `execQuery()`, `execMutation()` and
-  `execStream()` calls never fetch discovery or refetch discovery after endpoint
-  errors. It **SHOULD** use bounded web codec limits (reference defaults
-  `maxDepth = 128`, `maxNodes = 100000`) and support Temporal restoration via an
-  injected namespace or `globalThis.Temporal` with clear `TemporalUnavailable`
-  failures.
+- The package client does not cache discovery or retain client state:
+  `getDiscovery(baseUrl, options)` fetches fresh discovery on every call using
+  `options.init`, and direct `execQuery(baseUrl, path, args?, options?)`,
+  `execMutation(baseUrl, path, args?, options?)` and
+  `execStream(baseUrl, path, args?, options?)` calls never fetch discovery or
+  refetch discovery after endpoint errors. It **SHOULD** use bounded web codec
+  limits (reference defaults `maxDepth = 128`, `maxNodes = 100000`) and support
+  Temporal restoration via an injected namespace or `globalThis.Temporal` with
+  clear `TemporalUnavailable` failures.
 - **MUST NOT** rely on non-standard custom tags, custom codecs or codec
   implementation overrides for v1 interoperability.
 

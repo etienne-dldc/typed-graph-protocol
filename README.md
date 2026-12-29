@@ -107,9 +107,11 @@ encoding (a configured `"web"` codec or the plain-JSON base) and GET mode
 (configured out of band, defaulting to `"never"`), without fetching or
 validating discovery or the `ApiTree` schema. Clients may fetch discovery
 separately to inspect endpoint metadata and the advertised `codec` and `get`
-fields. The package client separates the two: `getDiscovery()` fetches fresh
-discovery, while `execQuery()`, `execMutation()` and `execStream()` are direct
-calls that use only configured options and never fetch discovery.
+fields. The package client separates the two: `getDiscovery(baseUrl, options?)`
+fetches fresh discovery, while `execQuery(baseUrl, path, args?, options?)`,
+`execMutation(baseUrl, path, args?, options?)` and
+`execStream(baseUrl, path, args?, options?)` are direct calls that use only the
+passed `TGPExecOptions` and never fetch discovery.
 
 ## Quick discovery example
 
@@ -265,13 +267,18 @@ this repository with vite-plus (`vp`). Its public subpath exports are:
 | --- | --- |
 | `.` | Re-exports the complete public API from all subpaths. |
 | `./discovery` | Discovery document and API tree types (`TGPDiscovery`, `TGPCodecName`, `TGPGetMode`, `TGP_PROTOCOL_VERSION`), `parseDiscovery` and `fetchDiscovery`. |
-| `./client` | `createTGPClient(baseUrl, options)` returning only `getDiscovery()`, `execQuery()`, `execMutation()` and `execStream()`. Options: `codec` (`"web"` or omitted for plain JSON), `get` (`TGPGetMode`, default `"never"`), `temporal`, `maxDepth`, `maxNodes` and `init`. Also exports `TransportError` and `TGPClient`/`TGPClientOptions` types. `getDiscovery()` fetches fresh discovery on every call; `execQuery()`, `execMutation()` and `execStream()` are direct endpoint calls that never fetch discovery. |
+| `./client` | Direct client functions: `getDiscovery(baseUrl, options?)` with `TGPDiscoveryOptions` (`init?`), and `execQuery(baseUrl, path, args?, options?)`, `execMutation(baseUrl, path, args?, options?)`, `execStream(baseUrl, path, args?, options?)` with `TGPExecOptions` (`codec?`, `getMode?`, `temporal?`, `maxDepth?`, `maxNodes?`, `init?`). Defaults: `codec` plain JSON, `getMode` `"never"`. Exports `TGPDiscoveryOptions`, `TGPExecOptions`, `TransportError` and related types. `getDiscovery` fetches fresh discovery on every call; `execQuery`, `execMutation` and `execStream` are direct endpoint functions that never fetch discovery. |
 | `./codec/web` | The strict `web` codec standalone functions (`webCodecEncode`, `webCodecDecode`), `TWebCodecOptions`, `CodecErreur` and related types. Plain JSON is base behavior with no named codec. |
 | `./url` | AQF helpers: `stringifyJsonURL`, `parseJsonURL`, endpoint path/URL helpers and limits. |
 
 ```ts
 import type { TGPDiscovery } from "typed-graph-protocol";
-import { createTGPClient } from "typed-graph-protocol/client";
+import {
+  execMutation,
+  execQuery,
+  execStream,
+  getDiscovery,
+} from "typed-graph-protocol/client";
 import { parseDiscovery } from "typed-graph-protocol/discovery";
 import {
   webCodecDecode,
@@ -279,37 +286,47 @@ import {
 } from "typed-graph-protocol/codec/web";
 import { parseJsonURL, stringifyJsonURL } from "typed-graph-protocol/url";
 
-// Configure the codec and GET mode used by direct endpoint calls. Omitting
-// codec uses the plain-JSON base; get defaults to "never" (POST-only query
-// endpoints).
-const client = createTGPClient("https://api.example.com/api", {
-  codec: "web",
-  get: "urlEncoded",
-});
+const baseUrl = "https://api.example.com/api";
+const init: RequestInit = {
+  headers: { Authorization: "Bearer token" },
+};
 
-// getDiscovery() fetches fresh discovery on every call; it does not cache.
-const discovery: TGPDiscovery = await client.getDiscovery();
+// getDiscovery(baseUrl, { init }) fetches fresh discovery every call; no cache.
+const discovery: TGPDiscovery = await getDiscovery(baseUrl, { init });
 const baseDocument = parseDiscovery({ protocolVersion: 1, api: discovery.api });
 if (baseDocument.codec === undefined) {
   // Plain-JSON base mode; no codec extension is advertised.
 }
 if (baseDocument.get === undefined) {
-  // Advertised GET mode defaults to "never".
+  // Advertised discovery get field defaults to "never".
 }
 
-// execQuery(), execMutation() and execStream() are direct endpoint calls.
-// They use only the configured options (codec, get, temporal, maxDepth,
-// maxNodes, init) and never fetch discovery. execQuery/execMutation resolve to
-// decoded results; execStream returns an AsyncIterable<T>.
-const todos = await client.execQuery<Array<{ id: string; title: string }>>(
+// execQuery(baseUrl, path, args, options), execMutation(...) and execStream(...)
+// are direct endpoint calls. They use only the options passed to each call
+// (codec, getMode, temporal, maxDepth, maxNodes, init) and never fetch discovery.
+// execQuery and execMutation resolve to decoded results; execStream returns an
+// AsyncIterable<T>. Omitting
+// codec uses the plain-JSON base; getMode defaults to "never" (POST-only query
+// endpoints). The discovery document field is named get; the client option is
+// named getMode.
+const todos = await execQuery<Array<{ id: string; title: string }>>(
+  baseUrl,
   ["Graph", "todos"],
   [10],
+  { codec: "web", getMode: "urlEncoded", init },
 );
-const renamed = await client.execMutation<{ ok: boolean }>(
+const renamed = await execMutation<{ ok: boolean }>(
+  baseUrl,
   ["Graph", "rename"],
   ["todo-1", "New title"],
+  { codec: "web", init },
 );
-const events = client.execStream<{ id: string }>(["Graph", "events"]);
+const events = execStream<{ id: string }>(
+  baseUrl,
+  ["Graph", "events"],
+  [],
+  { codec: "web", init },
+);
 // for await (const event of events) { ... }
 
 // The web codec uses a JSON envelope with optional metadata. webCodecEncode
@@ -332,19 +349,23 @@ if (query !== undefined) {
 }
 ```
 
-`createTGPClient(baseUrl, options)` exposes only `getDiscovery()`,
-`execQuery()`, `execMutation()` and `execStream()`. `getDiscovery()` performs a
-fresh `GET` discovery request on every call and does not cache or coalesce
-requests. `execQuery()`, `execMutation()` and `execStream()` are direct endpoint
-calls using only the configured `codec` (`"web"` or omitted for plain JSON),
-`get` (default `"never"`), and `temporal`/`maxDepth`/`maxNodes`/`init` options;
-they never
-fetch discovery, never use discovery metadata to change codec or GET mode, and
-never refetch discovery after endpoint errors. Pass `{ get: "never" }` (the
-default) to keep query endpoints on POST; `{ get: "urlEncoded" }` uses AQF GET
-with encode-once round-trip self-check and POST fallback; in `"emptyOnly"` mode,
-zero-argument queries use GET with no query string and non-empty arguments use
-POST. Clients may always choose POST instead of GET.
+`typed-graph-protocol/client` exports four direct functions:
+`getDiscovery(baseUrl, options?)` with `TGPDiscoveryOptions` (`init?`), and
+`execQuery(baseUrl, path, args?, options?)`,
+`execMutation(baseUrl, path, args?, options?)` and
+`execStream(baseUrl, path, args?, options?)` with `TGPExecOptions` (`codec?`,
+`getMode?`, `temporal?`, `maxDepth?`, `maxNodes?`, `init?`). `getDiscovery`
+performs a fresh `GET` discovery request on every call using `options.init` and
+does not cache or coalesce requests. The `execQuery`, `execMutation` and
+`execStream` functions are direct endpoint calls using only the passed options;
+`codec` defaults to plain JSON and `getMode` defaults to `"never"`. They never fetch discovery, never use discovery
+metadata to change codec or GET mode, and never refetch discovery after endpoint
+errors. The discovery document field is `get`; the client execution option is
+named `getMode`. Pass `{ getMode: "never" }` (the default) to keep query
+endpoints on POST; `{ getMode: "urlEncoded" }` uses AQF GET with encode-once
+round-trip self-check and POST fallback; in `"emptyOnly"` mode, zero-argument
+queries use GET with no query string and non-empty arguments use POST. Clients
+may always choose POST instead of GET.
 
 For local development from a checkout, run `pnpm install` once, then
 `pnpm check` (formatting, lint and type checks), `pnpm test` and `pnpm pack`.
