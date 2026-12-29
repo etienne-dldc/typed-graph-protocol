@@ -12,11 +12,9 @@ encoding).
 This specification defines the codec model, the optional discovery `codec` field,
 the `"json"` and `"web"` standard codecs, codec-aware error encoding, builtin
 wire representation under codecs, and codec conformance requirements. It is an
-optional extension to the [core protocol](specification.md): under this
-draft's protocol layering, a server that does not advertise `codec` uses the
-core plain-JSON base behaviour, and a core client does not require a codec. The
-current reference implementation always advertises and requires `codec` (§2.2
-and [Appendix A](#appendix-a-codec-reference-implementation-note)).
+optional extension to the [core protocol](specification.md): a server that does
+not advertise `codec` uses the core plain-JSON base behaviour, and a core client
+does not require a codec.
 
 Implementation details (schema authoring language, parser, validation engine,
 resolver system, HTTP framework, routing layer) are outside the protocol.
@@ -80,7 +78,7 @@ interface DiscoveryV1WithCodec {
 
 | Field | Type | Rules |
 | --- | --- | --- |
-| `codec` | JSON string | Closed enum: exactly `"web"` or `"json"`. It names the codec used for endpoint requests, responses, streams and codec-aware error payloads. It does **not** apply to discovery itself. Under this draft protocol, missing `codec` means the core plain-JSON base applies. If `codec` is present, non-string/empty/whitespace-only and any other string **MUST** be rejected by clients; servers **MUST NOT** advertise any other name in v1. (The current reference client requires `codec` to be present; see §2.2.) |
+| `codec` | JSON string | Closed enum: exactly `"web"` or `"json"`. It names the codec used for endpoint requests, responses, streams and codec-aware error payloads. It does **not** apply to discovery itself. Missing `codec` means the core plain-JSON base applies. If `codec` is present, non-string/empty/whitespace-only and any other string **MUST** be rejected by clients; servers **MUST NOT** advertise any other name in v1. |
 
 The `codec` field is the only discovery field added by this specification.
 Discovery remains minimal: no codec implementation, custom type/tag list,
@@ -92,8 +90,7 @@ protocol version rather than repeated in discovery.
 
 A client implementing this specification validates the optional `codec` field as
 part of discovery validation, in addition to the core checks in
-[core §5.3](specification.md#53-client-discovery-validation). Draft protocol
-validation rules:
+[core §5.3](specification.md#53-client-discovery-validation). Validation rules:
 
 1. If `codec` is **absent** from discovery, the client selects plain-JSON base
    behaviour (no codec); this is valid core discovery.
@@ -111,16 +108,6 @@ advertised codec for endpoint calls. An empty string or whitespace-only value is
 never treated as the absent field. A client **MUST NOT** silently fall back to
 plain-JSON behaviour when a `codec` value is present but invalid or unsupported.
 
-**Draft protocol behavior vs current reference implementation:** accepting an
-absent `codec` is draft protocol-layering behavior, **not** current
-`@dldc/ts-api` behavior. The current reference standard server always advertises
-`codec` (default `"web"`), and the current reference client requires `codec` to
-be present, validating `protocolVersion`, then `codec`, then `api`. It rejects
-an absent `codec` (as well as a non-string or whitespace-only value) with
-`Invalid standard discovery document: codec must be a non-empty string`, and
-rejects unsupported names with
-`Unsupported codec "<name>" (expected "web" or "json")`.
-
 ### 2.3 Server codec configuration and closed enum
 
 The server's endpoint codec is configured as a standard name (`"web"` by
@@ -129,10 +116,8 @@ discovery. Supplying any other codec name or a custom codec implementation
 **MUST** be rejected; the reference implementation rejects unsupported codec
 names/objects with `Unsupported codec "<name>" (expected "web" or "json")`
 before serving. The server **MUST** use the advertised codec for all endpoint
-calls and codec-aware error encoding. Under this draft's core/codec layering, a
-core-only server does not accept a codec configuration and emits discovery
-without `codec`; the current `@dldc/ts-api` standard preset has no codec-less
-mode and always advertises `codec` (default `"web"`).
+calls and codec-aware error encoding. A core-only server does not accept a
+codec configuration and emits discovery without `codec`.
 
 ## 3. Codec model and application
 
@@ -599,11 +584,9 @@ A conforming TGP v1 server implementing the codec extension:
 A conforming TGP v1 client implementing the codec extension:
 
 - **MUST** parse discovery as plain JSON, validate `protocolVersion` and `api`
-  per core, and validate optional `codec`: under this draft protocol, absence
-  selects plain-JSON base behaviour; if present it **MUST** be a non-empty
-  string equal to `"web"` or `"json"`, and non-string/empty/other values
-  **MUST** be rejected. (The current reference client always requires `codec`;
-  see §2.2.)
+  per core, and validate optional `codec`: absence selects plain-JSON base
+  behaviour; if present it **MUST** be a non-empty string equal to `"web"` or
+  `"json"`, and non-string/empty/other values **MUST** be rejected.
 - **MUST** support both standard codecs, select the advertised codec, and use
   it for all endpoint values and codec-aware error payloads; discovery is always
   parsed as plain JSON.
@@ -655,16 +638,6 @@ standard preset:
 | Standard preset codec/builtins wiring | `src/standard/codecs.ts` (`standardBuiltins` alias from `webBuiltins`), `src/transports/web/builtins.ts` |
 | Codec limits/defaults | `src/codecs/zenjson/guard.ts`, `src/transports/web/constants.ts` (shared transport defaults; AQF details are in the [URL encoding specification](url-encoding.md#appendix-a-url-encoding-reference-implementation-note)) |
 | Codec-aware errors | `src/transports/core/errors.ts`, `src/transports/web/server.ts`, `src/transports/web/client.ts` (error encoding/decoding with codec/fallback) |
-
-**Draft layering vs current reference implementation:** accepting an absent
-discovery `codec` and using a plain-JSON codec-less base is draft
-protocol-layering behavior, not current `@dldc/ts-api` behavior. The current
-standard preset always advertises `codec` (default `"web"` in
-`createStandardDiscovery`/`handleStandard`), and its client `parseDiscovery`
-requires `codec` to be present, validating `protocolVersion`, then `codec`, then
-`api`; an absent value fails the non-empty-string check. The reference client
-and server support only the `"web"` and `"json"` standard codec names for the
-standard preset.
 
 Reference-implementation defaults and configurable knobs noted in this
 specification (default codec `"web"`; web codec depth/nodes `128`/`100000`;

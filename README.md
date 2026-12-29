@@ -353,16 +353,14 @@ run from this repository yet.
 
 The current reference implementation is the **standard preset** of the
 [`@dldc/ts-api`](https://github.com/dldc-packages/ts-api) package (`ts-api`),
-which combines its web transport, strict `web` codec, `json` codec,
-validation-only builtins and AQF/URL-encoding behavior. `ts-api` is the
-reference implementation for those behaviors. The draft's modular core base —
-plain JSON/POST transport, optional discovery `codec`, and protocol-level
-`ApiEndpoint.type` — is the target TGP v1 protocol shape, not yet current
-behavior: current `ts-api` still always advertises and requires `codec` and uses
-its implementation-specific schema model for endpoint operation behavior. These
-specifications do not define ts-api's TypeScript schema parser, resolver/context
-APIs, validation library integration or package exports. See the reference
-notes in the [core specification](docs/specification.md#appendix-a-reference-implementation-note),
+which provides the reference implementation for web transport, the strict
+`web` codec, the `json` codec, validation-only builtins and AQF/URL-encoding
+behavior. These specifications describe TGP v1, including the modular core base
+(plain JSON/POST transport, optional discovery `codec`, and protocol-level
+`ApiEndpoint.type`) plus the optional codec and URL encoding extensions; they
+do not define ts-api's TypeScript schema parser, resolver/context APIs,
+validation library integration or package exports. See the reference notes in
+the [core specification](docs/specification.md#appendix-a-reference-implementation-note),
 [codec specification](docs/codecs.md#appendix-a-codec-reference-implementation-note)
 and [URL encoding specification](docs/url-encoding.md#appendix-a-url-encoding-reference-implementation-note).
 

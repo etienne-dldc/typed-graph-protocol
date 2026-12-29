@@ -17,14 +17,6 @@ round-trip check and a `POST` fallback. Mutations and stream endpoints remain
 `codec.encode(args)`; in plain-JSON base mode they encode the plain arguments
 array with AQF.
 
-**Draft layering vs current reference implementation:** the plain-JSON base,
-optional discovery `codec`, and wire `ApiEndpoint.type` field are draft target
-behavior. The current `@dldc/ts-api` standard preset always advertises a codec
-(default `"web"`), derives endpoint operation behavior from its
-implementation-specific schema response model, and its web transport already
-supports GET query calls; see Appendix A and
-[core §1.4](specification.md#14-requirement-vs-reference-default).
-
 ## 1. Scope and relationship to core
 
 - **Core base:** query, mutation and stream endpoints all use `POST`; query and
@@ -111,10 +103,8 @@ yields `["foo", 123]` which `json` decode returns as-is.
 ### 2.2 Encoding rules (canonical AQF output)
 
 The AQF stringifier (`stringifyJsonURL`) works on the JSON-compatible value it
-is given: under this draft that is the result of codec encoding when a codec is
-advertised, or the plain arguments array in base mode. The current reference
-transport always passes codec-encoded values to it. The stringifier has these
-rules:
+is given: the result of codec encoding when a codec is advertised, or the plain
+arguments array in base mode. It has these rules:
 
 | Input value | AQF output | Notes |
 | --- | --- | --- |
@@ -263,10 +253,8 @@ The reference parser (`parseJsonURL`):
 ### 3.1 Client GET selection, encode-once self-check and POST fallback
 
 Clients implementing this extension **MUST** encode arguments once per call and
-use this GET/POST selection algorithm for **query** endpoints. The selection
-algorithm matches the current reference client when a codec is active; the
-plain-JSON base branch is draft layering. Mutations and stream endpoints always
-use `POST` per core.
+use this GET/POST selection algorithm for **query** endpoints. Mutations and
+stream endpoints always use `POST` per core.
 
 1. Encode the positional argument array exactly once with the active encoding:
    `encodedArgs = codec.encode(args)` when a codec is advertised, or
@@ -313,9 +301,7 @@ endpoint-type transport rules in
 method validation accepts `GET` or `POST`; a disallowed method returns `405`
 with type-based message `Query endpoints only accept GET or POST requests`
 (streaming `Accept` on a query endpoint still returns `406` with
-`Only stream endpoints can be streamed`). These messages are protocol wording;
-the current reference implementation returns the same status codes but uses
-older schema-model wording.
+`Only stream endpoints can be streamed`). These are protocol message wordings.
 
 Server side GET decoding:
 
@@ -427,16 +413,6 @@ standard preset:
 | Client GET URL building, self-check, POST fallback | `src/transports/web/client.ts`, `src/transports/web/helpers/getUrl.ts` |
 | Server GET query decoding and URL handling | `src/transports/web/server.ts`, `src/transports/web/helpers/path.ts` |
 | URL/AQF limits/defaults | `src/transports/web/constants.ts`, `src/transports/web/helpers/jsonurl.ts` |
-
-**Draft layering vs current reference implementation:** the current
-`@dldc/ts-api` standard preset always advertises a discovery codec (default
-`"web"`), and its web transport already supports GET query encoding/decoding;
-the plain-JSON base mode, accepted absent `codec`, and wire `ApiEndpoint.type`
-field are draft target behavior. Current reference endpoint behavior is derived
-from its implementation-specific schema response model, and its transport error
-messages use older schema-model wording; the protocol messages quoted in §3.2
-and §4 are target wording. The GET/POST selection algorithm in §3.1 matches the
-current reference client when a codec is active.
 
 Reference-implementation defaults and configurable knobs noted in this
 specification (client URL limit 2000; server URL limit 8192; AQF parser limits
