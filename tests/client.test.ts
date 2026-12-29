@@ -460,7 +460,7 @@ describe("client query and mutation transport", () => {
     }
   });
 
-  test("exec rejects streams and stream rejects non-stream/unknown/invalid endpoint types clearly", async () => {
+  test("exec rejects streams, unknown and invalid endpoint types from discovery clearly", async () => {
     await withMockFetch(
       (input, init) => {
         const req = record(input, init);
@@ -470,17 +470,7 @@ describe("client query and mutation transport", () => {
       async () => {
         const client = createStandardClient(BASE);
         await assertRejects(() => client.exec(["Graph", "ticks"]), Error, "is a stream");
-        await assertRejects(
-          () => collectStream(client.stream(["Graph", "hello"], ["x"])),
-          Error,
-          "not a stream",
-        );
         await assertRejects(() => client.exec(["Graph", "missing"]), Error, "Unknown endpoint");
-        await assertRejects(
-          () => collectStream(client.stream(["Graph", "ticks", "missing"])),
-          Error,
-          "Unknown endpoint",
-        );
       },
     );
 
@@ -499,11 +489,6 @@ describe("client query and mutation transport", () => {
             "Invalid endpoint type",
           );
           assertStringIncludes(error.message, "Graph.hello");
-          await assertRejects(
-            () => collectStream(client.stream(["Graph", "hello"], ["x"])),
-            Error,
-            "Invalid endpoint type",
-          );
         },
       );
     }
@@ -632,6 +617,443 @@ describe("client query and mutation transport", () => {
   });
 });
 
+describe("client direct calls without discovery", () => {
+  test("direct query and mutation use jsonCodec by default with zero discovery requests", async () => {
+    const args = ["Ada", 10];
+    await withMockFetch(
+      (input, init) => {
+        const req = record(input, init);
+        if (isDiscoveryUrl(req.url)) throw new Error("unexpected discovery request");
+        if (req.url.startsWith(`${BASE}/Graph.hello?`)) {
+          assertEquals(parseJsonURL(new URL(req.url).search), args);
+          return jsonResponse({ greeting: "Hi Ada" });
+        }
+        if (req.url === `${BASE}/Graph.setName`) {
+          assertEquals(JSON.parse(req.body!), args);
+          return jsonResponse(true);
+        }
+        throw new Error(`unexpected request ${req.url}`);
+      },
+      async (calls) => {
+        const client = createStandardClient(BASE);
+        assertEquals(await client.query(["Graph", "hello"], args), { greeting: "Hi Ada" });
+        assertEquals(await client.mutation(["Graph", "setName"], args), true);
+        assertEquals(calls.length, 2);
+        assertEquals(
+          calls.some((call) => isDiscoveryUrl(call.url)),
+          false,
+        );
+        assertEquals(calls[0].method, "GET");
+        assertEquals(calls[0].url, `${BASE}/Graph.hello?${stringifyJsonURL(args)}`);
+        assertEquals(calls[1].method, "POST");
+        assertEquals(calls[1].url, `${BASE}/Graph.setName`);
+        assertEquals(calls[1].body, JSON.stringify(args));
+        assertEquals(calls[1].headers.get("content-type"), "application/json");
+      },
+    );
+  });
+
+  test("direct query honors urlEncoding false and posts plain JSON args without discovery", async () => {
+    const args = ["Ada", 10];
+    await withMockFetch(
+      (input, init) => {
+        const req = record(input, init);
+        if (isDiscoveryUrl(req.url)) throw new Error("unexpected discovery request");
+        return jsonResponse({ ok: true });
+      },
+      async (calls) => {
+        const client = createStandardClient(BASE, { urlEncoding: false });
+        assertEquals(await client.query(["Graph", "hello"], args), { ok: true });
+        assertEquals(calls.length, 1);
+        assertEquals(calls[0].method, "POST");
+        assertEquals(calls[0].url, `${BASE}/Graph.hello`);
+        assertEquals(new URL(calls[0].url).search, "");
+        assertEquals(calls[0].body, JSON.stringify(args));
+      },
+    );
+  });
+
+  test("direct query, mutation and stream support an explicit web codec without discovery", async () => {
+    const date = new Date("2024-01-15T00:00:00.000Z");
+    const args = ["Ada", date];
+    await withMockFetch(
+      (input, init) => {
+        const req = record(input, init);
+        if (isDiscoveryUrl(req.url)) throw new Error("unexpected discovery request");
+        const pathname = new URL(req.url).pathname;
+        if (pathname === "/api/Graph.hello") return envelopeResponse(date);
+        if (pathname === "/api/Graph.setName") return envelopeResponse(true);
+        if (pathname === "/api/Graph.ticks") {
+          return sseResponse(
+            `data: ${JSON.stringify(webCodec.encode(date))}\n\n` +
+              `event: message\ndata: ${JSON.stringify(webCodec.encode("second"))}\n\n`,
+          );
+        }
+        throw new Error(`unexpected request ${req.url}`);
+      },
+      async (calls) => {
+        const client = createStandardClient(BASE, { codec: "web" });
+        const queryResult = await client.query<Date>(["Graph", "hello"], args);
+        assertEquals(queryResult instanceof Date, true);
+        assertEquals(queryResult.toISOString(), date.toISOString());
+        assertEquals(await client.mutation<boolean>(["Graph", "setName"], args), true);
+        const streamValues = await collectStream<unknown>(client.stream(["Graph", "ticks"], args));
+        assertEquals(streamValues.length, 2);
+        assertEquals(streamValues[0] instanceof Date, true);
+        assertEquals((streamValues[0] as Date).toISOString(), date.toISOString());
+        assertEquals(streamValues[1], "second");
+
+        assertEquals(calls.length, 3);
+        assertEquals(
+          calls.some((call) => isDiscoveryUrl(call.url)),
+          false,
+        );
+        assertEquals(calls[0].method, "GET");
+        assertEquals(
+          calls[0].url,
+          `${BASE}/Graph.hello?${stringifyJsonURL(webCodec.encode(args))}`,
+        );
+        assertEquals(calls[1].method, "POST");
+        assertEquals(calls[1].url, `${BASE}/Graph.setName`);
+        assertEquals(calls[1].body, JSON.stringify(webCodec.encode(args)));
+        assertEquals(calls[2].method, "POST");
+        assertEquals(calls[2].url, `${BASE}/Graph.ticks`);
+        assertEquals(calls[2].body, JSON.stringify(webCodec.encode(args)));
+        assertEquals(calls[2].headers.get("accept"), "text/event-stream");
+      },
+    );
+  });
+
+  test("direct explicit web codec honors temporal, maxDepth and maxNodes options", async () => {
+    const deepResult = { a: { b: { c: "ok" } } };
+    await withMockFetch(
+      (input, init) => {
+        const req = record(input, init);
+        if (isDiscoveryUrl(req.url)) throw new Error("unexpected discovery request");
+        return envelopeResponse(deepResult);
+      },
+      async (calls) => {
+        const shallow = createStandardClient(BASE, { codec: "web", maxDepth: 2 });
+        const depthError = await assertRejects(() => shallow.query(["Graph", "hello"], ["x"]));
+        assertEquals(CodecErreur.get(depthError)?.code, "MaxDepthExceeded");
+
+        const fewNodes = createStandardClient(BASE, { codec: "web", maxNodes: 1 });
+        const nodesError = await assertRejects(() => fewNodes.query(["Graph", "hello"], ["x"]));
+        assertEquals(CodecErreur.get(nodesError)?.code, "MaxNodesExceeded");
+
+        assertEquals(
+          calls.some((call) => isDiscoveryUrl(call.url)),
+          false,
+        );
+      },
+    );
+
+    const dateValue = Temporal.PlainDate.from("2024-01-15");
+    await withMockFetch(
+      (input, init) => {
+        const req = record(input, init);
+        if (isDiscoveryUrl(req.url)) throw new Error("unexpected discovery request");
+        return envelopeResponse(dateValue);
+      },
+      async () => {
+        await withoutGlobalTemporal(async () => {
+          const injected = createStandardClient(BASE, {
+            codec: "web",
+            temporal: Temporal as any,
+          });
+          const decoded = await injected.query<Temporal.PlainDate>(["Graph", "hello"], ["x"]);
+          assertEquals(decoded instanceof Temporal.PlainDate, true);
+          assertEquals(decoded.toString(), "2024-01-15");
+        });
+      },
+    );
+  });
+
+  test("direct calls ignore cached endpoint types and use the cached discovery codec", async () => {
+    const streamedDate = new Date("2024-01-15T00:00:00.000Z");
+    let discoveryRequests = 0;
+    await withMockFetch(
+      (input, init) => {
+        const req = record(input, init);
+        if (isDiscoveryUrl(req.url)) {
+          discoveryRequests += 1;
+          return Response.json(fixture);
+        }
+        const parsed = new URL(req.url);
+        if (parsed.pathname === "/api/Graph.hello") {
+          return sseResponse(`data: ${JSON.stringify(webCodec.encode(streamedDate))}\n\n`);
+        }
+        if (parsed.pathname === "/api/Graph.ticks") return envelopeResponse("query-result");
+        if (parsed.pathname === "/api/Graph.missing") return envelopeResponse(true);
+        throw new Error(`unexpected request ${req.url}`);
+      },
+      async (calls) => {
+        const client = createStandardClient(BASE);
+        await client.getDiscovery();
+        assertEquals(discoveryRequests, 1);
+
+        const values = await collectStream<Date>(client.stream(["Graph", "hello"], ["x"]));
+        assertEquals(values.length, 1);
+        assertEquals(values[0] instanceof Date, true);
+        assertEquals(values[0].toISOString(), streamedDate.toISOString());
+
+        assertEquals(await client.query(["Graph", "ticks"], ["x"]), "query-result");
+        assertEquals(await client.mutation(["Graph", "missing"], ["x"]), true);
+
+        assertEquals(discoveryRequests, 1);
+        assertEquals(calls.length, 4);
+        assertEquals(calls[1].method, "POST");
+        assertEquals(calls[1].body, JSON.stringify(webCodec.encode(["x"])));
+        assertEquals(calls[2].method, "GET");
+        assertEquals(calls[3].method, "POST");
+        assertEquals(calls[3].body, JSON.stringify(webCodec.encode(["x"])));
+      },
+    );
+  });
+
+  test("an explicit codec option overrides the cached discovery codec for direct calls", async () => {
+    let discoveryRequests = 0;
+    await withMockFetch(
+      (input, init) => {
+        const req = record(input, init);
+        if (isDiscoveryUrl(req.url)) {
+          discoveryRequests += 1;
+          return Response.json(fixture);
+        }
+        return jsonResponse("plain-json");
+      },
+      async (calls) => {
+        const client = createStandardClient(BASE, { codec: "json" });
+        await client.getDiscovery();
+        assertEquals(discoveryRequests, 1);
+
+        assertEquals(await client.query(["Graph", "hello"], ["x"]), "plain-json");
+        assertEquals(discoveryRequests, 1);
+        assertEquals(calls.length, 2);
+        assertEquals(calls[1].method, "GET");
+        assertEquals(calls[1].url, `${BASE}/Graph.hello?${stringifyJsonURL(["x"])}`);
+      },
+    );
+  });
+});
+
+describe("client discovery refetch after 4xx", () => {
+  test("4xx endpoint response refetches cached discovery once and next call uses updated codec and endpoint map", async () => {
+    let discoveryRequests = 0;
+    let endpointRequests = 0;
+    await withMockFetch(
+      (input, init) => {
+        const req = record(input, init);
+        if (isDiscoveryUrl(req.url)) {
+          discoveryRequests += 1;
+          return Response.json(
+            discoveryRequests === 1
+              ? makeDocument("json", "query")
+              : makeDocument("web", "mutation"),
+          );
+        }
+        endpointRequests += 1;
+        if (endpointRequests === 1) {
+          return jsonResponse({ message: "stale endpoint", code: "E_STALE" }, 404, "Not Found");
+        }
+        return envelopeResponse("updated-result");
+      },
+      async (calls) => {
+        const client = createStandardClient(BASE);
+        const error = await assertRejects<TransportError>(
+          () => client.exec(["Graph", "hello"], ["x"]),
+          TransportError,
+        );
+        assertEquals(error.status, 404);
+        assertEquals(error.statusText, "Not Found");
+        assertEquals(error.message, "stale endpoint");
+        assertEquals(error.code, "E_STALE");
+        assertEquals(error.body, { message: "stale endpoint", code: "E_STALE" });
+        assertEquals(discoveryRequests, 2);
+        assertEquals(endpointRequests, 1);
+        assertEquals(calls.length, 3);
+        assertEquals(calls[1].method, "GET");
+        assertEquals(calls[2].url, BASE);
+
+        assertEquals(await client.exec<string>(["Graph", "hello"], ["y"]), "updated-result");
+        assertEquals(discoveryRequests, 2);
+        assertEquals(endpointRequests, 2);
+        assertEquals(calls.length, 4);
+        const endpointCall = calls[3];
+        assertEquals(endpointCall.method, "POST");
+        assertEquals(endpointCall.url, `${BASE}/Graph.hello`);
+        assertEquals(endpointCall.body, JSON.stringify(webCodec.encode(["y"])));
+      },
+    );
+  });
+
+  test("query, mutation and stream pre-stream 4xx trigger one refetch consistently without retrying endpoint", async () => {
+    const scenarios: {
+      label: string;
+      doc: any;
+      firstStatus: number;
+      firstMessage: string;
+      loadFirst: boolean;
+      invoke: (client: ReturnType<typeof createStandardClient>) => Promise<unknown>;
+    }[] = [
+      {
+        label: "query",
+        doc: makeDocument("json", "query"),
+        firstStatus: 400,
+        firstMessage: "query stale",
+        loadFirst: false,
+        invoke: (client) => client.exec(["Graph", "hello"], ["x"]),
+      },
+      {
+        label: "mutation",
+        doc: makeDocument("json", "mutation"),
+        firstStatus: 403,
+        firstMessage: "mutation stale",
+        loadFirst: false,
+        invoke: (client) => client.exec(["Graph", "hello"], ["x"]),
+      },
+      {
+        label: "stream pre-stream",
+        doc: makeDocument("json", "stream"),
+        firstStatus: 405,
+        firstMessage: "stream stale",
+        loadFirst: true,
+        invoke: (client) => collectStream(client.stream(["Graph", "hello"], ["x"])),
+      },
+    ];
+
+    for (const scenario of scenarios) {
+      let discoveryRequests = 0;
+      let endpointRequests = 0;
+      await withMockFetch(
+        (input, init) => {
+          const req = record(input, init);
+          if (isDiscoveryUrl(req.url)) {
+            discoveryRequests += 1;
+            return Response.json(scenario.doc);
+          }
+          endpointRequests += 1;
+          return jsonResponse({ message: scenario.firstMessage }, scenario.firstStatus);
+        },
+        async (calls) => {
+          const client = createStandardClient(BASE);
+          if (scenario.loadFirst) {
+            await client.getDiscovery();
+            assertEquals(discoveryRequests, 1, scenario.label);
+          }
+          const error = await assertRejects<TransportError>(
+            () => scenario.invoke(client),
+            TransportError,
+          );
+          assertEquals(error.status, scenario.firstStatus, scenario.label);
+          assertEquals(error.message, scenario.firstMessage, scenario.label);
+          assertEquals(discoveryRequests, 2, scenario.label);
+          assertEquals(endpointRequests, 1, scenario.label);
+          assertEquals(calls.length, 3, scenario.label);
+          assertEquals(calls.filter((call) => !isDiscoveryUrl(call.url)).length, 1, scenario.label);
+        },
+      );
+    }
+  });
+
+  test("refresh failure after 4xx preserves the original endpoint error and leaves discovery cache cleared and retryable", async () => {
+    let discoveryRequests = 0;
+    let endpointRequests = 0;
+    await withMockFetch(
+      (input, init) => {
+        const req = record(input, init);
+        if (isDiscoveryUrl(req.url)) {
+          discoveryRequests += 1;
+          if (discoveryRequests === 2) {
+            return jsonResponse({ message: "refresh unavailable" }, 503, "Service Unavailable");
+          }
+          return Response.json(
+            discoveryRequests === 1
+              ? makeDocument("json", "query")
+              : makeDocument("web", "mutation"),
+          );
+        }
+        endpointRequests += 1;
+        if (endpointRequests === 1) {
+          return jsonResponse({ message: "original failure", code: "E_ORIGINAL" }, 409, "Conflict");
+        }
+        return envelopeResponse("recovered");
+      },
+      async (calls) => {
+        const client = createStandardClient(BASE);
+        const error = await assertRejects<TransportError>(
+          () => client.exec(["Graph", "hello"], ["x"]),
+          TransportError,
+        );
+        assertEquals(error.status, 409);
+        assertEquals(error.statusText, "Conflict");
+        assertEquals(error.message, "original failure");
+        assertEquals(error.code, "E_ORIGINAL");
+        assertEquals(error.body, { message: "original failure", code: "E_ORIGINAL" });
+        assertEquals(discoveryRequests, 2);
+        assertEquals(endpointRequests, 1);
+        assertEquals(calls.length, 3);
+        assertEquals(calls[2].url, BASE);
+
+        assertEquals(await client.exec<string>(["Graph", "hello"], ["y"]), "recovered");
+        assertEquals(discoveryRequests, 3);
+        assertEquals(endpointRequests, 2);
+        assertEquals(calls.length, 5);
+        assertEquals(calls[3].url, BASE);
+        assertEquals(calls[4].method, "POST");
+        assertEquals(calls[4].body, JSON.stringify(webCodec.encode(["y"])));
+      },
+    );
+  });
+
+  test("direct calls without cached discovery do not fetch discovery on 4xx", async () => {
+    const scenarios: {
+      label: string;
+      invoke: (client: ReturnType<typeof createStandardClient>) => Promise<unknown>;
+    }[] = [
+      {
+        label: "query",
+        invoke: (client) => client.query(["Graph", "hello"], ["x"]),
+      },
+      {
+        label: "mutation",
+        invoke: (client) => client.mutation(["Graph", "hello"], ["x"]),
+      },
+      {
+        label: "stream",
+        invoke: (client) => collectStream(client.stream(["Graph", "hello"], ["x"])),
+      },
+    ];
+
+    for (const scenario of scenarios) {
+      let discoveryRequests = 0;
+      let endpointRequests = 0;
+      await withMockFetch(
+        (input, init) => {
+          const req = record(input, init);
+          if (isDiscoveryUrl(req.url)) {
+            discoveryRequests += 1;
+            return Response.json(baseFixture);
+          }
+          endpointRequests += 1;
+          return jsonResponse({ message: "direct failure" }, 404, "Not Found");
+        },
+        async () => {
+          const client = createStandardClient(BASE);
+          const error = await assertRejects<TransportError>(
+            () => scenario.invoke(client),
+            TransportError,
+          );
+          assertEquals(error.status, 404, scenario.label);
+          assertEquals(error.message, "direct failure", scenario.label);
+          assertEquals(discoveryRequests, 0, scenario.label);
+          assertEquals(endpointRequests, 1, scenario.label);
+        },
+      );
+    }
+  });
+});
+
 describe("client streaming transport", () => {
   test("stream POSTs encoded args and parses chunked SSE with CRLF, comments, multiline data and unnamed events", async () => {
     const first = new Date("2024-01-15T00:00:00.000Z");
@@ -652,7 +1074,7 @@ describe("client streaming transport", () => {
         return sseResponse(bytes, [1, 2, 3, 5, 7, 11, 1]);
       },
       async (calls) => {
-        const client = createStandardClient(BASE);
+        const client = createStandardClient(BASE, { codec: "web" });
         const values = await collectStream<any>(client.stream(["Graph", "ticks"], ["ab"]));
         assertEquals(values.length, 4);
         assertEquals(values[0] instanceof Date, true);
@@ -661,7 +1083,8 @@ describe("client streaming transport", () => {
         assertEquals(values[2], { multiline: true });
         assertEquals(values[3], third);
 
-        const endpointCall = calls[calls.length - 1];
+        assertEquals(calls.length, 1);
+        const endpointCall = calls[0];
         assertEquals(endpointCall.method, "POST");
         assertEquals(endpointCall.url, `${BASE}/Graph.ticks`);
         assertEquals(endpointCall.body, JSON.stringify(webCodec.encode(["ab"])));
@@ -684,8 +1107,8 @@ describe("client streaming transport", () => {
           if (isDiscoveryUrl(req.url)) return Response.json(fixture);
           return sseResponse(raw);
         },
-        async () => {
-          const client = createStandardClient(BASE);
+        async (calls) => {
+          const client = createStandardClient(BASE, { codec: "web" });
           caught = await assertRejects<TransportError>(
             () => collectStream(client.stream(["Graph", "ticks"])),
             TransportError,
@@ -693,6 +1116,7 @@ describe("client streaming transport", () => {
           assertEquals(caught.message, expectedMessage);
           assertEquals(caught.code, expectedCode);
           assertEquals(caught.status, undefined);
+          assertEquals(calls.length, 1);
         },
       );
       return caught;
@@ -727,8 +1151,8 @@ describe("client streaming transport", () => {
         if (isDiscoveryUrl(req.url)) return Response.json(fixture);
         return sseResponse(raw);
       },
-      async () => {
-        const client = createStandardClient(BASE);
+      async (calls) => {
+        const client = createStandardClient(BASE, { codec: "web" });
         const values: number[] = [];
         const error = await assertRejects<TransportError>(async () => {
           for await (const value of client.stream<number>(["Graph", "ticks"])) {
@@ -737,6 +1161,7 @@ describe("client streaming transport", () => {
         }, TransportError);
         assertEquals(values, [1]);
         assertEquals(error.message, "later boom");
+        assertEquals(calls.length, 1);
       },
     );
   });
@@ -753,8 +1178,8 @@ describe("client streaming transport", () => {
           if (isDiscoveryUrl(req.url)) return Response.json(fixture);
           return sseResponse(raw);
         },
-        async () => {
-          const client = createStandardClient(BASE);
+        async (calls) => {
+          const client = createStandardClient(BASE, { codec: "web" });
           let caught: unknown;
           try {
             await collectStream(client.stream(["Graph", "ticks"]));
@@ -767,6 +1192,7 @@ describe("client streaming transport", () => {
           } else {
             assertEquals(caught instanceof SyntaxError, true);
           }
+          assertEquals(calls.length, 1);
         },
       );
     }
@@ -783,8 +1209,8 @@ describe("client streaming transport", () => {
           "Method Not Allowed",
         );
       },
-      async () => {
-        const client = createStandardClient(BASE);
+      async (calls) => {
+        const client = createStandardClient(BASE, { codec: "web" });
         const error = await assertRejects<TransportError>(
           () => collectStream(client.stream(["Graph", "ticks"])),
           TransportError,
@@ -795,6 +1221,7 @@ describe("client streaming transport", () => {
         assertEquals(error.code, "E_METHOD");
         assertEquals(error.body, { message: "method not allowed", code: "E_METHOD" });
         assertEquals(error.response instanceof Response, true);
+        assertEquals(calls.length, 1);
       },
     );
 
@@ -804,13 +1231,14 @@ describe("client streaming transport", () => {
         if (isDiscoveryUrl(req.url)) return Response.json(fixture);
         return new Response(null, { status: 200 });
       },
-      async () => {
-        const client = createStandardClient(BASE);
+      async (calls) => {
+        const client = createStandardClient(BASE, { codec: "web" });
         await assertRejects(
           () => collectStream(client.stream(["Graph", "ticks"])),
           Error,
           "SSE response has no body",
         );
+        assertEquals(calls.length, 1);
       },
     );
   });
@@ -826,10 +1254,55 @@ describe("client streaming transport", () => {
         if (isDiscoveryUrl(req.url)) return Response.json(fixture);
         return sseResponse(bytes, [1, 1, 2, 1]);
       },
-      async () => {
-        const client = createStandardClient(BASE);
+      async (calls) => {
+        const client = createStandardClient(BASE, { codec: "web" });
         const values = await collectStream<string>(client.stream(["Graph", "ticks"]));
         assertEquals(values, ["cr", "lf"]);
+        assertEquals(calls.length, 1);
+      },
+    );
+  });
+
+  test("stream strips a split UTF-8 BOM before parsing SSE fields including error events", async () => {
+    const raw = `\uFEFFevent: error\ndata: "bom failure"\n\n`;
+    const bytes = new TextEncoder().encode(raw);
+    await withMockFetch(
+      (input, init) => {
+        const req = record(input, init);
+        if (isDiscoveryUrl(req.url)) throw new Error("unexpected discovery request");
+        return sseResponse(bytes, [1, 2, 1, 3]);
+      },
+      async (calls) => {
+        const client = createStandardClient(BASE, { codec: "json" });
+        const error = await assertRejects<TransportError>(
+          () => collectStream(client.stream(["Graph", "hello"], [1])),
+          TransportError,
+        );
+        assertEquals(error.message, "bom failure");
+        assertEquals(calls.length, 1);
+      },
+    );
+  });
+
+  test("stream parses no-space fields, ignores id/retry/comments and discards an incomplete trailing event", async () => {
+    const raw =
+      "retry: 100\r\nid: 9\r\n:comment\r\n" +
+      "data:1\r\n\r\n" +
+      `data:${JSON.stringify("a:b")}\r\n\r\n` +
+      "event: message\nid: 10\ndata: [1,2]\n\n" +
+      "data: 3";
+    const bytes = new TextEncoder().encode(raw);
+    await withMockFetch(
+      (input, init) => {
+        const req = record(input, init);
+        if (isDiscoveryUrl(req.url)) throw new Error("unexpected discovery request");
+        return sseResponse(bytes, [2, 1, 3, 4, 1]);
+      },
+      async (calls) => {
+        const client = createStandardClient(BASE, { codec: "json" });
+        const values = await collectStream<unknown>(client.stream(["Graph", "anything"], []));
+        assertEquals(values, [1, "a:b", [1, 2]]);
+        assertEquals(calls.length, 1);
       },
     );
   });
@@ -845,10 +1318,11 @@ describe("client streaming transport", () => {
         if (isDiscoveryUrl(req.url)) return Response.json(makeDocument("json", "stream"));
         return sseResponse(raw);
       },
-      async () => {
-        const client = createStandardClient(BASE);
+      async (calls) => {
+        const client = createStandardClient(BASE, { codec: "json" });
         const values = await collectStream<unknown>(client.stream(["Graph", "hello"], [1]));
         assertEquals(values, [1, { ok: true }, [1, 2]]);
+        assertEquals(calls.length, 1);
       },
     );
   });

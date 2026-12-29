@@ -2,6 +2,7 @@ import {
   fetchDiscovery,
   type ApiEndpointType,
   type ApiTree,
+  type TStandardCodecName,
   type TStandardDiscovery,
 } from "./discovery.ts";
 import { jsonCodec } from "./codec/json.ts";
@@ -21,6 +22,11 @@ export interface TStandardClientOptions {
   maxDepth?: number;
   maxNodes?: number;
   /**
+   * Codec used by direct calls when discovery is not loaded. Defaults to the
+   * cached discovery codec when available, otherwise `jsonCodec`.
+   */
+  codec?: TStandardCodecName;
+  /**
    * Use AQF GET calls for query endpoints when the round-trip self-check passes.
    * Defaults to `true`; set to `false` to force POST-only query calls.
    */
@@ -34,6 +40,8 @@ export interface TStandardClient {
   getDiscovery(): Promise<TStandardDiscovery>;
   refreshDiscovery(): Promise<TStandardDiscovery>;
   exec<T = unknown>(path: string[], args?: unknown[], init?: RequestInit): Promise<T>;
+  query<T = unknown>(path: string[], args?: unknown[], init?: RequestInit): Promise<T>;
+  mutation<T = unknown>(path: string[], args?: unknown[], init?: RequestInit): Promise<T>;
   stream<T = unknown>(path: string[], args?: unknown[], init?: RequestInit): AsyncIterable<T>;
 }
 
@@ -45,6 +53,11 @@ interface TStandardClientState {
   discovery: TStandardDiscovery;
   codec: TCodec;
   endpointTypes: Map<string, TEndpointKindEntry>;
+}
+
+interface TDirectCodecResolution {
+  readonly codec: TCodec;
+  readonly discoveryState?: TStandardClientState;
 }
 
 function endpointPathKey(path: readonly string[]): string {
@@ -80,25 +93,45 @@ function apiEndpointTypes(api: ApiTree): Map<string, TEndpointKindEntry> {
   return types;
 }
 
+function resolveWebCodec(options: TStandardClientOptions): TCodec {
+  if (
+    options.temporal === undefined &&
+    options.maxDepth === undefined &&
+    options.maxNodes === undefined
+  ) {
+    return webCodec;
+  }
+  return createWebCodec({
+    temporal: options.temporal,
+    maxDepth: options.maxDepth,
+    maxNodes: options.maxNodes,
+  });
+}
+
 function resolveClientCodec(
   discovery: TStandardDiscovery,
   options: TStandardClientOptions,
 ): TCodec {
   if (discovery.codec === "web") {
-    if (
-      options.temporal === undefined &&
-      options.maxDepth === undefined &&
-      options.maxNodes === undefined
-    ) {
-      return webCodec;
-    }
-    return createWebCodec({
-      temporal: options.temporal,
-      maxDepth: options.maxDepth,
-      maxNodes: options.maxNodes,
-    });
+    return resolveWebCodec(options);
   }
   return jsonCodec;
+}
+
+function resolveDirectCodec(
+  options: TStandardClientOptions,
+  cachedState: TStandardClientState | undefined,
+): TDirectCodecResolution {
+  if (options.codec === "web") {
+    return { codec: resolveWebCodec(options) };
+  }
+  if (options.codec === "json") {
+    return { codec: jsonCodec };
+  }
+  if (cachedState !== undefined) {
+    return { codec: cachedState.codec, discoveryState: cachedState };
+  }
+  return { codec: jsonCodec };
 }
 
 function endpointLabel(path: readonly string[]): string {
@@ -188,6 +221,45 @@ async function* execStream<T>(
   yield* readSse<T>(response, (value) => codec.decode(value));
 }
 
+function isClientHttpError(error: unknown): error is TransportError {
+  return (
+    error instanceof TransportError &&
+    error.status !== undefined &&
+    error.status >= 400 &&
+    error.status < 500
+  );
+}
+
+async function runWithDiscoveryRefetch<T>(
+  stateUsed: TStandardClientState | undefined,
+  run: () => Promise<T>,
+  onClientError: (stateUsed: TStandardClientState) => Promise<void>,
+): Promise<T> {
+  try {
+    return await run();
+  } catch (error) {
+    if (stateUsed !== undefined && isClientHttpError(error)) {
+      await onClientError(stateUsed);
+    }
+    throw error;
+  }
+}
+
+async function* runStreamWithDiscoveryRefetch<T>(
+  stateUsed: TStandardClientState | undefined,
+  run: () => AsyncIterable<T>,
+  onClientError: (stateUsed: TStandardClientState) => Promise<void>,
+): AsyncIterable<T> {
+  try {
+    yield* run();
+  } catch (error) {
+    if (stateUsed !== undefined && isClientHttpError(error)) {
+      await onClientError(stateUsed);
+    }
+    throw error;
+  }
+}
+
 export function createStandardClient(
   baseUrl: string,
   options: TStandardClientOptions = {},
@@ -226,6 +298,22 @@ export function createStandardClient(
     return await loadDiscovery(false);
   }
 
+  async function refetchDiscoveryAfterClientError(stateUsed: TStandardClientState): Promise<void> {
+    if (state !== stateUsed) {
+      return;
+    }
+    state = undefined;
+    try {
+      await loadDiscovery(true);
+    } catch {
+      // Keep the original endpoint error; the cache stays cleared for retry.
+    }
+  }
+
+  function resolveDirectCall(): TDirectCodecResolution {
+    return resolveDirectCodec(options, state);
+  }
+
   return {
     baseUrl,
     async getDiscovery() {
@@ -248,28 +336,49 @@ export function createStandardClient(
         throw new Error(`Endpoint "${endpointLabel(path)}" is a stream; use stream() instead`);
       }
       if (kind === "mutation") {
-        return await execMutation<T>(baseUrl, path, args, init, current.codec);
+        return await runWithDiscoveryRefetch(
+          current,
+          () => execMutation<T>(baseUrl, path, args, init, current.codec),
+          refetchDiscoveryAfterClientError,
+        );
       }
-      return await execQuery<T>(baseUrl, path, args, init, current.codec, urlEncoding);
+      return await runWithDiscoveryRefetch(
+        current,
+        () => execQuery<T>(baseUrl, path, args, init, current.codec, urlEncoding),
+        refetchDiscoveryAfterClientError,
+      );
+    },
+    async query<T = unknown>(path: string[], args: unknown[] = [], init?: RequestInit): Promise<T> {
+      const direct = resolveDirectCall();
+      return await runWithDiscoveryRefetch(
+        direct.discoveryState,
+        () => execQuery<T>(baseUrl, path, args, init, direct.codec, urlEncoding),
+        refetchDiscoveryAfterClientError,
+      );
+    },
+    async mutation<T = unknown>(
+      path: string[],
+      args: unknown[] = [],
+      init?: RequestInit,
+    ): Promise<T> {
+      const direct = resolveDirectCall();
+      return await runWithDiscoveryRefetch(
+        direct.discoveryState,
+        () => execMutation<T>(baseUrl, path, args, init, direct.codec),
+        refetchDiscoveryAfterClientError,
+      );
     },
     async *stream<T = unknown>(
       path: string[],
       args: unknown[] = [],
       init?: RequestInit,
     ): AsyncIterable<T> {
-      const current = await ensureState();
-      const key = endpointPathKey(path);
-      if (!current.endpointTypes.has(key)) {
-        throw unknownEndpointError(path);
-      }
-      const kind = current.endpointTypes.get(key);
-      if (kind === "invalid" || kind === undefined) {
-        throw invalidEndpointTypeError(path);
-      }
-      if (kind !== "stream") {
-        throw new Error(`Endpoint "${endpointLabel(path)}" is a ${kind}, not a stream`);
-      }
-      yield* execStream<T>(baseUrl, path, args, init, current.codec);
+      const direct = resolveDirectCall();
+      yield* runStreamWithDiscoveryRefetch(
+        direct.discoveryState,
+        () => execStream<T>(baseUrl, path, args, init, direct.codec),
+        refetchDiscoveryAfterClientError,
+      );
     },
   };
 }
