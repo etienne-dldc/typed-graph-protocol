@@ -102,7 +102,3 @@ For example, `{ a: undefined, b: 1 }` encodes as:
 Decoding validates the envelope and its metadata, then restores each tagged value using its fixed tag. Plain JSON values remain unchanged.
 
 Invalid envelopes, metadata, or tag payloads reject the value rather than falling back to plain JSON.
-
-## Errors
-
-Encoding or decoding failures reject with `CodecErreur`, which exposes a `code` and optional `tag` and `path` details. The codec error types and codes are defined in [`src/internal/codec-errors.ts`](../src/internal/codec-errors.ts).

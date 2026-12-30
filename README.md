@@ -278,9 +278,9 @@ data: "updated"
   conformance. The normative TypeScript shapes live in
   [`src/discovery.ts`](src/discovery.ts).
 - [Codec specification](docs/web-codecs.md): the closed `"json"` (default plain
-  JSON) and `"web"` codec names, the web envelope and its seven tags, and codec
-  errors. Discovery and endpoint error payloads remain plain JSON. The public
-  codec types live in the linked source files.
+  JSON) and `"web"` codec names, the web envelope and its seven tags. Discovery
+  and endpoint error payloads remain plain JSON. The public codec types live in
+  the linked source files.
 - [URL encoding specification](docs/get-url-encoding.md): `getSupport` discovery
   modes for read endpoints, AQF query syntax, strict JSON eligibility and
   `POST` fallback, and GET error behavior.
