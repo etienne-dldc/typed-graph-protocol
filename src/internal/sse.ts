@@ -117,6 +117,9 @@ function* applySseEvent<T>(event: TSseEvent, decode: (value: unknown) => unknown
   if (type === ERROR_EVENT_NAME) {
     throw parseSseError(event.data);
   }
+  if (type !== EVENT_NAME) {
+    return;
+  }
   if (event.data !== "") {
     yield decode(JSON.parse(event.data)) as T;
   }

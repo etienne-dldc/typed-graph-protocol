@@ -896,7 +896,7 @@ describe("direct query and mutation operations", () => {
 });
 
 describe("direct streaming operations", () => {
-  test("execStream POSTs encoded args and parses chunked SSE with CRLF, comments, multiline data and unnamed events", async () => {
+  test("execStream POSTs encoded args, parses chunked SSE and ignores non-message events", async () => {
     const first = new Date("2024-01-15T00:00:00.000Z");
     const second = "héllo 🚀";
     const third = { multiline: true };
@@ -918,12 +918,11 @@ describe("direct streaming operations", () => {
         const values = await collectStream<any>(
           execStream(BASE, ["Graph", "ticks"], ["ab"], { codec: "web" }),
         );
-        assertEquals(values.length, 4);
+        assertEquals(values.length, 3);
         assertEquals(values[0] instanceof Date, true);
         assertEquals(values[0].toISOString(), first.toISOString());
         assertEquals(values[1], second);
-        assertEquals(values[2], { multiline: true });
-        assertEquals(values[3], third);
+        assertEquals(values[2], third);
 
         assertEquals(calls.length, 1);
         assertNoDiscoveryCalls(calls);
