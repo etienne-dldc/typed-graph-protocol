@@ -44,6 +44,8 @@ Web Codec payloads are encoded as JSON objects with a required `json` field and 
 - `json` holds the JSON representation of the payload.
 - `meta` is omitted when no tagged values occur. When present, it contains `v: 1` and `values`, describing where tagged runtime values appear in `json`.
 
+Tagged values are determined solely by `meta.values`; plain JSON values are never interpreted as tags based on their content or shape.
+
 For example, a `Date` is encoded as:
 
 ```json
