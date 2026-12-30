@@ -9,8 +9,8 @@ import {
   getDiscovery,
   TransportError,
 } from "typed-graph-protocol/client";
-import { CodecErreur, webCodecEncode } from "typed-graph-protocol/codec/web";
-import { stringifyJsonURL } from "typed-graph-protocol/url";
+import { CodecErreur, webCodecEncode, webCodecEncodeArgs } from "typed-graph-protocol/codec/web";
+import { stringifyGetQuery } from "typed-graph-protocol/url";
 import { assertEquals, assertRejects } from "./utils/assert.ts";
 
 const BASE = "https://api.example.com/api";
@@ -54,6 +54,23 @@ function jsonResponse(value: unknown, status = 200, statusText?: string): Respon
     statusText,
     headers: { "Content-Type": "application/json" },
   });
+}
+
+function dataResponse(value: unknown, status = 200, statusText?: string): Response {
+  return jsonResponse({ data: value }, status, statusText);
+}
+
+function jsonArgsBody(args: unknown): string {
+  return JSON.stringify({ args });
+}
+
+function getQuery(args: unknown[], meta?: unknown): string {
+  return stringifyGetQuery(args, meta)!;
+}
+
+function webArgsQuery(args: unknown[]): string {
+  const envelope = webCodecEncodeArgs(args);
+  return getQuery(envelope.args, envelope.meta);
 }
 
 async function withMockFetch<T>(
@@ -207,15 +224,15 @@ describe("direct query and mutation operations", () => {
         const req = record(input, init);
         if (isDiscoveryUrl(req.url)) throw new Error("unexpected discovery request");
         if (req.url === `${BASE}/Graph.hello`) {
-          if (req.method === "GET") return jsonResponse({ greeting: "Hi empty" });
+          if (req.method === "GET") return dataResponse({ greeting: "Hi empty" });
           assertEquals(req.method, "POST");
-          assertEquals(JSON.parse(req.body!), args);
-          return jsonResponse({ greeting: "Hi Ada" });
+          assertEquals(JSON.parse(req.body!), { args });
+          return dataResponse({ greeting: "Hi Ada" });
         }
         if (req.url === `${BASE}/Graph.setName`) {
           assertEquals(req.method, "POST");
-          assertEquals(JSON.parse(req.body!), args);
-          return jsonResponse(true);
+          assertEquals(JSON.parse(req.body!), { args });
+          return dataResponse(true);
         }
         throw new Error(`unexpected request ${req.url}`);
       },
@@ -230,7 +247,7 @@ describe("direct query and mutation operations", () => {
         assertEquals(calls[0].method, "POST");
         assertEquals(calls[0].url, `${BASE}/Graph.hello`);
         assertEquals(new URL(calls[0].url).search, "");
-        assertEquals(calls[0].body, JSON.stringify(args));
+        assertEquals(calls[0].body, jsonArgsBody(args));
         assertEquals(calls[0].headers.get("content-type"), "application/json");
         assertEquals(calls[1].method, "GET");
         assertEquals(calls[1].url, `${BASE}/Graph.hello`);
@@ -239,7 +256,7 @@ describe("direct query and mutation operations", () => {
         assertEquals(calls[1].headers.get("content-type"), "application/json");
         assertEquals(calls[2].method, "POST");
         assertEquals(calls[2].url, `${BASE}/Graph.setName`);
-        assertEquals(calls[2].body, JSON.stringify(args));
+        assertEquals(calls[2].body, jsonArgsBody(args));
         assertEquals(calls[2].headers.get("content-type"), "application/json");
       },
     );
@@ -251,7 +268,7 @@ describe("direct query and mutation operations", () => {
       (input, init) => {
         const req = record(input, init);
         if (isDiscoveryUrl(req.url)) throw new Error("unexpected discovery request");
-        return jsonResponse("ok");
+        return dataResponse("ok");
       },
       async (calls) => {
         assertEquals(await execQuery(BASE, ["Graph", "hello"], args), "ok");
@@ -328,8 +345,8 @@ describe("direct query and mutation operations", () => {
         if (isDiscoveryUrl(req.url)) throw new Error("unexpected discovery request");
         endpointCalls += 1;
         if (endpointCalls === 1) return envelopeResponse("web-get");
-        if (endpointCalls === 2) return jsonResponse("plain-post");
-        if (endpointCalls === 3) return jsonResponse("plain-get");
+        if (endpointCalls === 2) return dataResponse("plain-post");
+        if (endpointCalls === 3) return dataResponse("plain-get");
         return envelopeResponse("web-post");
       },
       async (calls) => {
@@ -341,23 +358,23 @@ describe("direct query and mutation operations", () => {
           "web-get",
         );
         assertEquals(calls[0].method, "GET");
-        assertEquals(calls[0].url, `${BASE}/Graph.hello?${stringifyJsonURL(webCodecEncode(args))}`);
+        assertEquals(calls[0].url, `${BASE}/Graph.hello?${webArgsQuery(args)}`);
 
         assertEquals(await execQuery(BASE, ["Graph", "hello"], args), "plain-post");
         assertEquals(calls[1].method, "POST");
         assertEquals(calls[1].url, `${BASE}/Graph.hello`);
-        assertEquals(calls[1].body, JSON.stringify(args));
+        assertEquals(calls[1].body, jsonArgsBody(args));
 
         assertEquals(
           await execQuery(BASE, ["Graph", "hello"], args, { getSupport: "urlEncoded" }),
           "plain-get",
         );
         assertEquals(calls[2].method, "GET");
-        assertEquals(calls[2].url, `${BASE}/Graph.hello?${stringifyJsonURL(args)}`);
+        assertEquals(calls[2].url, `${BASE}/Graph.hello?${getQuery(args)}`);
 
         assertEquals(await execQuery(BASE, ["Graph", "hello"], args, { codec: "web" }), "web-post");
         assertEquals(calls[3].method, "POST");
-        assertEquals(calls[3].body, JSON.stringify(webCodecEncode(args)));
+        assertEquals(calls[3].body, JSON.stringify(webCodecEncodeArgs(args)));
         assertEquals(calls.length, 4);
         assertNoDiscoveryCalls(calls);
       },
@@ -377,12 +394,12 @@ describe("direct query and mutation operations", () => {
         const req = record(input, init);
         if (isDiscoveryUrl(req.url)) throw new Error("unexpected discovery request");
         endpointCalls += 1;
-        if (endpointCalls === 1) return jsonResponse(plainResult);
-        if (endpointCalls === 2) return jsonResponse(plainResult);
-        if (endpointCalls === 3) return jsonResponse("plain-get");
-        if (endpointCalls === 4) return jsonResponse("plain-mutation");
+        if (endpointCalls === 1) return dataResponse(plainResult);
+        if (endpointCalls === 2) return dataResponse(plainResult);
+        if (endpointCalls === 3) return dataResponse("plain-get");
+        if (endpointCalls === 4) return dataResponse("plain-mutation");
         if (endpointCalls === 5) return envelopeResponse(webResult);
-        return jsonResponse("plain-again");
+        return dataResponse("plain-again");
       },
       async (calls) => {
         assertEquals(
@@ -391,7 +408,7 @@ describe("direct query and mutation operations", () => {
         );
         assertEquals(calls[0].method, "POST");
         assertEquals(calls[0].url, `${BASE}/Graph.hello`);
-        assertEquals(calls[0].body, JSON.stringify(args));
+        assertEquals(calls[0].body, jsonArgsBody(args));
         assertEquals(calls[0].headers.get("accept"), "application/json");
         assertEquals(calls[0].headers.get("content-type"), "application/json");
 
@@ -408,7 +425,7 @@ describe("direct query and mutation operations", () => {
           "plain-get",
         );
         assertEquals(calls[2].method, "GET");
-        assertEquals(calls[2].url, `${BASE}/Graph.hello?${stringifyJsonURL(args)}`);
+        assertEquals(calls[2].url, `${BASE}/Graph.hello?${getQuery(args)}`);
         assertEquals(calls[2].body, undefined);
 
         assertEquals(
@@ -417,7 +434,7 @@ describe("direct query and mutation operations", () => {
         );
         assertEquals(calls[3].method, "POST");
         assertEquals(calls[3].url, `${BASE}/Graph.hello`);
-        assertEquals(calls[3].body, JSON.stringify(args));
+        assertEquals(calls[3].body, jsonArgsBody(args));
 
         const webQueryResult = await execQuery<any>(BASE, ["Graph", "hello"], args, {
           codec: "web",
@@ -426,7 +443,7 @@ describe("direct query and mutation operations", () => {
         assertEquals(webQueryResult.date instanceof Date, true);
         assertEquals(webQueryResult.date.toISOString(), webResult.date.toISOString());
         assertEquals(calls[4].method, "POST");
-        assertEquals(calls[4].body, JSON.stringify(webCodecEncode(args)));
+        assertEquals(calls[4].body, JSON.stringify(webCodecEncodeArgs(args)));
 
         assertEquals(
           await execQuery(BASE, ["Graph", "hello"], args, { codec: "json" }),
@@ -434,7 +451,7 @@ describe("direct query and mutation operations", () => {
         );
         assertEquals(calls[5].method, "POST");
         assertEquals(calls[5].url, `${BASE}/Graph.hello`);
-        assertEquals(calls[5].body, JSON.stringify(args));
+        assertEquals(calls[5].body, jsonArgsBody(args));
         assertEquals(calls.length, 6);
         assertNoDiscoveryCalls(calls);
       },
@@ -442,7 +459,7 @@ describe("direct query and mutation operations", () => {
   });
 
   test("web codec query GET encodes arguments, forwards per-call init headers/signal and decodes results", async () => {
-    const args = ["foo", 123];
+    const args = ["foo", new Date("2024-01-15T00:00:00.000Z"), 123n];
     const resultValue = {
       date: new Date("2024-01-15T00:00:00.000Z"),
       count: 12345678901234567890n,
@@ -474,10 +491,7 @@ describe("direct query and mutation operations", () => {
         assertNoDiscoveryCalls(calls);
         const endpointCall = calls[0];
         assertEquals(endpointCall.method, "GET");
-        assertEquals(
-          endpointCall.url,
-          `${BASE}/Graph.hello?${stringifyJsonURL(webCodecEncode(args))}`,
-        );
+        assertEquals(endpointCall.url, `${BASE}/Graph.hello?${webArgsQuery(args)}`);
         assertEquals(endpointCall.body, undefined);
         assertEquals(endpointCall.headers.get("content-type"), "application/json");
         assertEquals(endpointCall.headers.get("authorization"), "Bearer secret");
@@ -505,7 +519,7 @@ describe("direct query and mutation operations", () => {
         const endpointCall = calls[0];
         assertEquals(endpointCall.method, "POST");
         assertEquals(endpointCall.url, `${BASE}/Graph.hello`);
-        assertEquals(endpointCall.body, JSON.stringify(webCodecEncode(["keep"])));
+        assertEquals(endpointCall.body, JSON.stringify(webCodecEncodeArgs(["keep"])));
         assertEquals(endpointCall.headers.get("content-type"), "application/json");
         assertEquals(endpointCall.headers.get("x-test"), "one");
       },
@@ -518,7 +532,7 @@ describe("direct query and mutation operations", () => {
       (input, init) => {
         const req = record(input, init);
         if (isDiscoveryUrl(req.url)) throw new Error("unexpected discovery request");
-        return jsonResponse({ ok: true });
+        return dataResponse({ ok: true });
       },
       async (calls) => {
         assertEquals(await execQuery(BASE, ["Graph", "hello"], args, { getSupport: "never" }), {
@@ -527,7 +541,7 @@ describe("direct query and mutation operations", () => {
         assertEquals(calls.length, 1);
         assertEquals(calls[0].method, "POST");
         assertEquals(calls[0].url, `${BASE}/Graph.hello`);
-        assertEquals(calls[0].body, JSON.stringify(args));
+        assertEquals(calls[0].body, jsonArgsBody(args));
 
         assertEquals(
           await execQuery(BASE, ["Graph", "hello"], args, { getSupport: "urlEncoded" }),
@@ -537,7 +551,7 @@ describe("direct query and mutation operations", () => {
         );
         assertEquals(calls.length, 2);
         assertEquals(calls[1].method, "GET");
-        assertEquals(calls[1].url, `${BASE}/Graph.hello?${stringifyJsonURL(args)}`);
+        assertEquals(calls[1].url, `${BASE}/Graph.hello?${getQuery(args)}`);
         assertEquals(calls[1].body, undefined);
         assertEquals(calls[1].headers.get("content-type"), "application/json");
 
@@ -556,7 +570,7 @@ describe("direct query and mutation operations", () => {
         assertEquals(calls.length, 4);
         assertEquals(calls[3].method, "POST");
         assertEquals(calls[3].url, `${BASE}/Graph.hello`);
-        assertEquals(calls[3].body, JSON.stringify(args));
+        assertEquals(calls[3].body, jsonArgsBody(args));
 
         assertEquals(await execQuery(BASE, ["Graph", "hello"], [], { getSupport: "never" }), {
           ok: true,
@@ -564,7 +578,7 @@ describe("direct query and mutation operations", () => {
         assertEquals(calls.length, 5);
         assertEquals(calls[4].method, "POST");
         assertEquals(calls[4].url, `${BASE}/Graph.hello`);
-        assertEquals(calls[4].body, "[]");
+        assertEquals(calls[4].body, jsonArgsBody([]));
         assertNoDiscoveryCalls(calls);
       },
     );
@@ -576,7 +590,7 @@ describe("direct query and mutation operations", () => {
       (input, init) => {
         const req = record(input, init);
         if (isDiscoveryUrl(req.url)) throw new Error("unexpected discovery request");
-        return requestIndex++ === 0 ? jsonResponse("ok") : envelopeResponse("ok");
+        return requestIndex++ === 0 ? dataResponse("ok") : envelopeResponse("ok");
       },
       async (calls) => {
         assertEquals(
@@ -646,7 +660,7 @@ describe("direct query and mutation operations", () => {
         last = calls[calls.length - 1];
         assertEquals(last.method, "POST");
         assertEquals(last.url, `${BASE}/Graph.hello`);
-        assertEquals(last.body, JSON.stringify(webCodecEncode(args)));
+        assertEquals(last.body, JSON.stringify(webCodecEncodeArgs(args)));
         assertEquals(last.headers.get("content-type"), "application/json");
         assertEquals(calls.length, 2);
         assertNoDiscoveryCalls(calls);
@@ -676,7 +690,7 @@ describe("direct query and mutation operations", () => {
         const endpointCall = calls[0];
         assertEquals(endpointCall.method, "POST");
         assertEquals(endpointCall.url, `${BASE}/Graph.hello`);
-        assertEquals(endpointCall.body, JSON.stringify(webCodecEncode(args)));
+        assertEquals(endpointCall.body, JSON.stringify(webCodecEncodeArgs(args)));
         assertEquals(endpointCall.headers.get("content-type"), "application/json");
       },
     );
@@ -684,16 +698,16 @@ describe("direct query and mutation operations", () => {
 
   test("urlEncoded query falls back to POST for non-strict JSON values", async () => {
     for (const [args, expectedBody] of [
-      [[-0], "[0]"],
-      [[Number.NaN], "[null]"],
-      [[undefined], "[null]"],
-      [[{ a: 1, b: undefined }], '[{"a":1}]'],
+      [[-0], '{"args":[0]}'],
+      [[Number.NaN], '{"args":[null]}'],
+      [[undefined], '{"args":[null]}'],
+      [[{ a: 1, b: undefined }], '{"args":[{"a":1}]}'],
     ] as [unknown[], string][]) {
       await withMockFetch(
         (input, init) => {
           const req = record(input, init);
           if (isDiscoveryUrl(req.url)) throw new Error("unexpected discovery request");
-          return jsonResponse("ok");
+          return dataResponse("ok");
         },
         async (calls) => {
           assertEquals(
@@ -775,7 +789,7 @@ describe("direct query and mutation operations", () => {
       (input, init) => {
         const req = record(input, init);
         if (isDiscoveryUrl(req.url)) throw new Error("unexpected discovery request");
-        return jsonResponse(deepResult);
+        return dataResponse(deepResult);
       },
       async (calls) => {
         assertEquals(
@@ -854,6 +868,136 @@ describe("direct query and mutation operations", () => {
     }
   });
 
+  test("JSON codec accepts data envelopes with meta and ignores its contents", async () => {
+    const cases: {
+      label: string;
+      stream?: boolean;
+      response: () => Response;
+    }[] = [
+      {
+        label: "response valid meta",
+        response: () => jsonResponse({ data: "ok", meta: "date" }),
+      },
+      {
+        label: "response malformed meta",
+        response: () => jsonResponse({ data: "ok", meta: "not-web-meta" }),
+      },
+      {
+        label: "response null meta",
+        response: () => jsonResponse({ data: "ok", meta: null }),
+      },
+      {
+        label: "SSE message valid meta",
+        stream: true,
+        response: () =>
+          sseResponse(`event: message\ndata: ${JSON.stringify({ data: "ok", meta: "date" })}\n\n`),
+      },
+      {
+        label: "SSE message malformed meta",
+        stream: true,
+        response: () =>
+          sseResponse(
+            `event: message\ndata: ${JSON.stringify({ data: "ok", meta: { 0: 99 } })}\n\n`,
+          ),
+      },
+    ];
+    for (const testCase of cases) {
+      await withMockFetch(
+        (input, init) => {
+          const req = record(input, init);
+          if (isDiscoveryUrl(req.url)) throw new Error("unexpected discovery request");
+          return testCase.response();
+        },
+        async (calls) => {
+          if (testCase.stream) {
+            const values = await collectStream(
+              execStream(BASE, ["Graph", "ticks"], ["x"], { codec: "json" }),
+            );
+            assertEquals(values, ["ok"], testCase.label);
+          } else {
+            assertEquals(
+              await execQuery(BASE, ["Graph", "hello"], ["x"], { codec: "json" }),
+              "ok",
+              testCase.label,
+            );
+          }
+          assertEquals(calls.length, 1, testCase.label);
+          assertNoDiscoveryCalls(calls);
+        },
+      );
+    }
+  });
+
+  test("JSON codec rejects data envelopes with extra or missing fields", async () => {
+    const cases: { label: string; response: () => Response }[] = [
+      {
+        label: "extra envelope field",
+        response: () => jsonResponse({ data: "ok", extra: true }),
+      },
+      {
+        label: "extra field alongside meta",
+        response: () => jsonResponse({ data: "ok", meta: "date", extra: true }),
+      },
+      {
+        label: "missing data",
+        response: () => jsonResponse({ meta: "date" }),
+      },
+    ];
+    for (const testCase of cases) {
+      await withMockFetch(
+        (input, init) => {
+          const req = record(input, init);
+          if (isDiscoveryUrl(req.url)) throw new Error("unexpected discovery request");
+          return testCase.response();
+        },
+        async (calls) => {
+          const error = await assertRejects<Error>(
+            () => execQuery(BASE, ["Graph", "hello"], ["x"], { codec: "json" }),
+            Error,
+          );
+          assertEquals(CodecErreur.get(error)?.code, "InvalidResult", testCase.label);
+          assertEquals(calls.length, 1, testCase.label);
+          assertNoDiscoveryCalls(calls);
+        },
+      );
+    }
+  });
+
+  test("web codec GET data envelopes reject malformed or wrong-field envelopes", async () => {
+    const cases: { label: string; response: () => Response }[] = [
+      {
+        label: "args envelope on response",
+        response: () => jsonResponse({ args: ["ok"] }),
+      },
+      {
+        label: "missing data",
+        response: () => jsonResponse({ meta: "date" }),
+      },
+      {
+        label: "extra envelope field",
+        response: () => jsonResponse({ data: "ok", extra: true }),
+      },
+    ];
+    for (const testCase of cases) {
+      await withMockFetch(
+        (input, init) => {
+          const req = record(input, init);
+          if (isDiscoveryUrl(req.url)) throw new Error("unexpected discovery request");
+          return testCase.response();
+        },
+        async (calls) => {
+          const error = await assertRejects<Error>(
+            () => execQuery(BASE, ["Graph", "hello"], ["x"], { codec: "web" }),
+            Error,
+          );
+          assertEquals(CodecErreur.get(error)?.code, "InvalidResult", testCase.label);
+          assertEquals(calls.length, 1, testCase.label);
+          assertNoDiscoveryCalls(calls);
+        },
+      );
+    }
+  });
+
   test("4xx endpoint errors never trigger discovery requests for query, mutation or stream", async () => {
     const scenarios: {
       label: string;
@@ -910,7 +1054,7 @@ describe("direct streaming operations", () => {
       ": keep-alive comment\r\n\r\n" +
       `event: message\r\ndata: ${JSON.stringify(webCodecEncode(first))}\r\n\r\n` +
       `data: ${JSON.stringify(webCodecEncode(second))}\r\n\r\n` +
-      `event: custom\r\nid: 7\r\nretry: 100\r\ndata: {"json":\r\ndata: {"multiline":true}}\r\n\r\n` +
+      `event: custom\r\nid: 7\r\nretry: 100\r\ndata: {"data":\r\ndata: {"multiline":true}}\r\n\r\n` +
       `event: message\r\ndata: ${JSON.stringify(webCodecEncode(third))}\r\n\r\n`;
     const bytes = new TextEncoder().encode(raw);
 
@@ -935,7 +1079,7 @@ describe("direct streaming operations", () => {
         const endpointCall = calls[0];
         assertEquals(endpointCall.method, "POST");
         assertEquals(endpointCall.url, `${BASE}/Graph.ticks`);
-        assertEquals(endpointCall.body, JSON.stringify(webCodecEncode(["ab"])));
+        assertEquals(endpointCall.body, JSON.stringify(webCodecEncodeArgs(["ab"])));
         assertEquals(endpointCall.headers.get("content-type"), "application/json");
         assertEquals(endpointCall.headers.get("accept"), "text/event-stream");
       },
@@ -1020,7 +1164,7 @@ describe("direct streaming operations", () => {
   test("execStream rejects malformed event JSON and codec decode errors", async () => {
     const cases = [
       "event: message\ndata: not-json\n\n",
-      `event: message\ndata: ${JSON.stringify({ json: null, meta: { v: 1, values: "bogus" } })}\n\n`,
+      `event: message\ndata: ${JSON.stringify({ data: null, meta: "bogus" })}\n\n`,
     ];
     for (const raw of cases) {
       await withMockFetch(
@@ -1140,10 +1284,10 @@ describe("direct streaming operations", () => {
   test("execStream parses no-space fields, ignores id/retry/comments and discards an incomplete trailing event", async () => {
     const raw =
       "retry: 100\r\nid: 9\r\n:comment\r\n" +
-      "data:1\r\n\r\n" +
-      `data:${JSON.stringify("a:b")}\r\n\r\n` +
-      "event: message\nid: 10\ndata: [1,2]\n\n" +
-      "data: 3";
+      'data:{"data":1}\r\n\r\n' +
+      `data:${JSON.stringify({ data: "a:b" })}\r\n\r\n` +
+      'event: message\nid: 10\ndata: {"data":[1,2]}\n\n' +
+      'data: {"data":3}';
     const bytes = new TextEncoder().encode(raw);
     await withMockFetch(
       (input, init) => {
@@ -1162,9 +1306,9 @@ describe("direct streaming operations", () => {
 
   test("execStream works with base plain JSON SSE data without discovery", async () => {
     const raw =
-      `event: message\ndata: 1\n\n` +
-      `event: message\ndata: {"ok":\ndata: true}\n\n` +
-      `data: [1,2]\n\n`;
+      `event: message\ndata: {"data":1}\n\n` +
+      `event: message\ndata: {"data":{"ok":\ndata: true}}\n\n` +
+      `data: {"data":[1,2]}\n\n`;
     await withMockFetch(
       (input, init) => {
         const req = record(input, init);
@@ -1182,14 +1326,14 @@ describe("direct streaming operations", () => {
         assertEquals(calls.length, 1);
         assertNoDiscoveryCalls(calls);
         assertEquals(calls[0].method, "POST");
-        assertEquals(calls[0].body, JSON.stringify([1]));
+        assertEquals(calls[0].body, jsonArgsBody([1]));
       },
     );
   });
 
   test("execStream honors never and emptyOnly get modes with stream headers, signal and SSE decode", async () => {
     const args = ["Ada", 10];
-    const encodedArgs = webCodecEncode(args);
+    const encodedArgs = webCodecEncodeArgs(args);
     let requestIndex = 0;
     await withMockFetch(
       (input, init) => {
@@ -1293,7 +1437,7 @@ describe("direct streaming operations", () => {
 
   test("execStream default getSupport emptyOnly GETs zero-arg reads, POSTs non-empty args and honors explicit never", async () => {
     const args = ["Ada", 10];
-    const raw = `event: message\ndata: "ok"\n\n`;
+    const raw = `event: message\ndata: {"data":"ok"}\n\n`;
     await withMockFetch(
       (input, init) => {
         const req = record(input, init);
@@ -1315,7 +1459,7 @@ describe("direct streaming operations", () => {
         call = calls[1];
         assertEquals(call.method, "POST");
         assertEquals(call.url, `${BASE}/Graph.ticks`);
-        assertEquals(call.body, JSON.stringify(args));
+        assertEquals(call.body, jsonArgsBody(args));
         assertEquals(call.headers.get("content-type"), "application/json");
         assertEquals(call.headers.get("accept"), "text/event-stream");
 
@@ -1328,7 +1472,7 @@ describe("direct streaming operations", () => {
         call = calls[2];
         assertEquals(call.method, "POST");
         assertEquals(call.url, `${BASE}/Graph.ticks`);
-        assertEquals(call.body, "[]");
+        assertEquals(call.body, jsonArgsBody([]));
         assertEquals(call.headers.get("content-type"), "application/json");
         assertEquals(call.headers.get("accept"), "text/event-stream");
         assertEquals(calls.length, 3);
@@ -1349,7 +1493,7 @@ describe("direct streaming operations", () => {
         const req = record(input, init);
         if (isDiscoveryUrl(req.url)) throw new Error("unexpected discovery request");
         if (req.url.startsWith(`${BASE}/Graph.plain?`)) {
-          return sseResponse(`event: message\ndata: 1\n\ndata: {"ok":true}\n\n`);
+          return sseResponse(`event: message\ndata: {"data":1}\n\ndata: {"data":{"ok":true}}\n\n`);
         }
         if (req.url.startsWith(`${BASE}/Graph.web?`)) {
           return sseResponse(
@@ -1373,7 +1517,7 @@ describe("direct streaming operations", () => {
         assertEquals(plainValues, [1, { ok: true }]);
         let call = calls[0];
         assertEquals(call.method, "GET");
-        assertEquals(call.url, `${BASE}/Graph.plain?${stringifyJsonURL(plainArgs)}`);
+        assertEquals(call.url, `${BASE}/Graph.plain?${getQuery(plainArgs)}`);
         assertEquals(call.body, undefined);
         assertEquals(call.headers.get("content-type"), "application/json");
         assertEquals(call.headers.get("accept"), "application/vnd.tgp.stream+json");
@@ -1391,7 +1535,7 @@ describe("direct streaming operations", () => {
         assertEquals(webValues[0].count, webResult.count);
         call = calls[1];
         assertEquals(call.method, "GET");
-        assertEquals(call.url, `${BASE}/Graph.web?${stringifyJsonURL(webCodecEncode(webArgs))}`);
+        assertEquals(call.url, `${BASE}/Graph.web?${webArgsQuery(webArgs)}`);
         assertEquals(call.body, undefined);
         assertEquals(call.headers.get("content-type"), "application/json");
         assertEquals(call.headers.get("accept"), "text/event-stream");
@@ -1425,23 +1569,23 @@ describe("direct streaming operations", () => {
         const call = calls[0];
         assertEquals(call.method, "POST");
         assertEquals(call.url, `${BASE}/Graph.ticks`);
-        assertEquals(call.body, JSON.stringify(webCodecEncode(longArgs)));
+        assertEquals(call.body, JSON.stringify(webCodecEncodeArgs(longArgs)));
         assertEquals(call.headers.get("content-type"), "application/json");
         assertEquals(call.headers.get("accept"), "text/event-stream");
       },
     );
 
     for (const [args, expectedBody] of [
-      [[-0], "[0]"],
-      [[Number.NaN], "[null]"],
-      [[undefined], "[null]"],
-      [[{ a: 1, b: undefined }], '[{"a":1}]'],
+      [[-0], '{"args":[0]}'],
+      [[Number.NaN], '{"args":[null]}'],
+      [[undefined], '{"args":[null]}'],
+      [[{ a: 1, b: undefined }], '{"args":[{"a":1}]}'],
     ] as [unknown[], string][]) {
       await withMockFetch(
         (input, init) => {
           const req = record(input, init);
           if (isDiscoveryUrl(req.url)) throw new Error("unexpected discovery request");
-          return sseResponse(`event: message\ndata: "fallback-ok"\n\n`);
+          return sseResponse(`event: message\ndata: {"data":"fallback-ok"}\n\n`);
         },
         async (calls) => {
           const values = await collectStream<string>(
@@ -1514,7 +1658,7 @@ describe("direct streaming operations", () => {
         assertEquals(calls.length, 1);
         assertNoDiscoveryCalls(calls);
         assertEquals(calls[0].method, "GET");
-        assertEquals(calls[0].url, `${BASE}/Graph.ticks?${stringifyJsonURL(args)}`);
+        assertEquals(calls[0].url, `${BASE}/Graph.ticks?${getQuery(args)}`);
         assertEquals(calls[0].body, undefined);
         assertEquals(calls[0].headers.get("accept"), "text/event-stream");
       },
@@ -1530,14 +1674,15 @@ describe("direct streaming operations", () => {
         const req = record(input, init);
         if (isDiscoveryUrl(req.url)) throw new Error("unexpected discovery request");
         requestIndex += 1;
-        if (requestIndex === 1) return sseResponse(`event: message\ndata: "json-get"\n\n`);
-        if (requestIndex === 2) return sseResponse(`event: message\ndata: "json-post"\n\n`);
+        if (requestIndex === 1) return sseResponse(`event: message\ndata: {"data":"json-get"}\n\n`);
+        if (requestIndex === 2)
+          return sseResponse(`event: message\ndata: {"data":"json-post"}\n\n`);
         if (requestIndex === 3) {
           return sseResponse(
             `event: message\ndata: ${JSON.stringify(webCodecEncode(dateValue))}\n\n`,
           );
         }
-        return sseResponse(`event: message\ndata: "json-get-again"\n\n`);
+        return sseResponse(`event: message\ndata: {"data":"json-get-again"}\n\n`);
       },
       async (calls) => {
         assertEquals(
@@ -1550,7 +1695,7 @@ describe("direct streaming operations", () => {
           ["json-get"],
         );
         assertEquals(calls[0].method, "GET");
-        assertEquals(calls[0].url, `${BASE}/Graph.ticks?${stringifyJsonURL(args)}`);
+        assertEquals(calls[0].url, `${BASE}/Graph.ticks?${getQuery(args)}`);
         assertEquals(calls[0].body, undefined);
         assertEquals(calls[0].headers.get("content-type"), "application/json");
         assertEquals(calls[0].headers.get("accept"), "text/event-stream");
@@ -1563,7 +1708,7 @@ describe("direct streaming operations", () => {
         );
         assertEquals(calls[1].method, "POST");
         assertEquals(calls[1].url, `${BASE}/Graph.ticks`);
-        assertEquals(calls[1].body, JSON.stringify(args));
+        assertEquals(calls[1].body, jsonArgsBody(args));
         assertEquals(calls[1].headers.get("accept"), "text/event-stream");
 
         const webValues = await collectStream<Date>(
@@ -1576,7 +1721,7 @@ describe("direct streaming operations", () => {
         assertEquals(webValues[0] instanceof Date, true);
         assertEquals(webValues[0].toISOString(), dateValue.toISOString());
         assertEquals(calls[2].method, "GET");
-        assertEquals(calls[2].url, `${BASE}/Graph.ticks?${stringifyJsonURL(webCodecEncode(args))}`);
+        assertEquals(calls[2].url, `${BASE}/Graph.ticks?${webArgsQuery(args)}`);
         assertEquals(calls[2].body, undefined);
         assertEquals(calls[2].headers.get("accept"), "text/event-stream");
 
@@ -1590,7 +1735,7 @@ describe("direct streaming operations", () => {
           ["json-get-again"],
         );
         assertEquals(calls[3].method, "GET");
-        assertEquals(calls[3].url, `${BASE}/Graph.ticks?${stringifyJsonURL(args)}`);
+        assertEquals(calls[3].url, `${BASE}/Graph.ticks?${getQuery(args)}`);
         assertEquals(calls[3].body, undefined);
         assertEquals(calls.length, 4);
         assertNoDiscoveryCalls(calls);

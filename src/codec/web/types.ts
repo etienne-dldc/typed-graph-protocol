@@ -1,10 +1,29 @@
-import type { TTemporalNamespace, TTemporalTypeName } from "../../internal/temporal.ts";
+import type { TGPCodecName } from "../../discovery.ts";
+import type { TTemporalNamespace } from "../../internal/temporal.ts";
 
-/** Codec interface used by the client to encode arguments and decode results. */
-export interface TCodec {
-  encode(value: unknown): unknown;
-  decode(value: unknown): unknown;
+/** Encoded value payload plus optional Web Codec metadata. */
+export interface TCodecEncodedPayload {
+  readonly value: unknown;
+  readonly meta?: TWebMeta;
 }
+
+/** Codec interface used by the client to encode arguments and decode envelopes. */
+export interface TCodec {
+  readonly name: TGPCodecName;
+  encode(value: unknown): TCodecEncodedPayload;
+  decodeEnvelope(value: unknown): unknown;
+}
+
+/** Temporal tag names defined by the Web Codec. */
+export type TTemporalTagName =
+  | "temporal.instant"
+  | "temporal.zonedDateTime"
+  | "temporal.plainDateTime"
+  | "temporal.plainDate"
+  | "temporal.plainTime"
+  | "temporal.plainYearMonth"
+  | "temporal.plainMonthDay"
+  | "temporal.duration";
 
 /** Fixed tag names defined by the Web Codec. */
 export type TWebTagName =
@@ -13,7 +32,7 @@ export type TWebTagName =
   | "url"
   | "regexp"
   | "number"
-  | "temporal"
+  | TTemporalTagName
   | "undefined";
 
 /** Metadata tag name. */
@@ -22,13 +41,19 @@ export type TWebMetaNode = TWebTagName;
 /** Tag metadata for a root value or path-keyed nested values. */
 export type TWebMetaValues = TWebMetaNode | Record<string, TWebMetaNode>;
 
-/** Strict Web Codec wire envelope. */
+/** Direct Web Codec metadata shape: a root tag string or path-keyed tag map. */
+export type TWebMeta = TWebMetaValues;
+
+/** Endpoint result/data envelope: `{ data, meta? }`. */
 export interface TWebEnvelope {
-  json: unknown; // strictly JSON-safe
-  meta?: {
-    v: 1;
-    values: TWebMetaValues;
-  };
+  data: unknown; // strictly JSON-safe
+  meta?: TWebMeta;
+}
+
+/** Endpoint arguments envelope: `{ args, meta? }`. */
+export interface TWebArgsEnvelope {
+  args: unknown[];
+  meta?: TWebMeta;
 }
 
 /** Options for Web Codec encoding and decoding. */
@@ -38,11 +63,8 @@ export interface TWebCodecOptions {
   maxNodes?: number;
 }
 
-/** Wire payload for a BigInt value. */
-export interface TBigIntPayload {
-  readonly negative: boolean;
-  readonly digits: string;
-}
+/** Wire payload for a BigInt value: decimal `toString()` followed by `n`. */
+export type TBigIntPayload = string;
 
 /** Wire payload for a RegExp value. */
 export interface TRegExpPayload {
@@ -53,11 +75,8 @@ export interface TRegExpPayload {
 /** Wire tokens for special number values. */
 export type TSpecialNumberToken = "NaN" | "Infinity" | "-Infinity" | "NegZero";
 
-/** Wire payload for a Temporal value. */
-export interface TTemporalPayload {
-  readonly kind: TTemporalTypeName;
-  readonly value: string;
-}
+/** Wire payload for a Temporal value: its canonical string representation. */
+export type TTemporalPayload = string;
 
 /** Context used while restoring tagged values. */
 export interface TRestoreContext {

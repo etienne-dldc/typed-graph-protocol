@@ -6,6 +6,8 @@ import {
   buildEndpointUrl,
   JSONURL_LIMITS,
   parseJsonURL,
+  parseGetQuery,
+  stringifyGetQuery,
   stringifyJsonURL,
   tryBuildGetUrl,
   DEFAULT_MAX_URL_LENGTH,
@@ -463,20 +465,79 @@ test("url: path encode/decode and buildEndpointUrl", () => {
   );
 });
 
-test("url: tryBuildGetUrl strict JSON eligibility, length limit and fallback", () => {
+test("url: stringifyGetQuery omits the args array wrapper and appends direct meta", () => {
+  assertEquals(stringifyGetQuery([]), "");
+  assertEquals(stringifyGetQuery([1]), "args=1");
+  assertEquals(stringifyGetQuery([1, 2]), "args=1,2");
+  assertEquals(stringifyGetQuery([[1, 2]]), "args=(1,2)");
+  assertEquals(stringifyGetQuery([{ a: 1 }]), "args=(a:1)");
+  assertEquals(
+    stringifyGetQuery(["a,b", "a&b=c", "a=b", "a+b", " ", ""]),
+    "args=a!,b,a%26b%3Dc,a%3Db,a!+b,+,!e",
+  );
+  assertEquals(stringifyGetQuery(["x"], "date"), "args=x&meta=date");
+  assertEquals(stringifyGetQuery(["x"], { 0: "bigint" }), "args=x&meta=(0:bigint)");
+  assertEquals(
+    stringifyGetQuery(["x"], { 0: "date", 1: "bigint" }),
+    "args=x&meta=(0:date,1:bigint)",
+  );
+  assertEquals(stringifyGetQuery([], "bigint"), "args=&meta=bigint");
+  assertEquals(stringifyGetQuery([], { 0: "date" }), "args=&meta=(0:date)");
+
+  for (const [args, meta] of [
+    [undefined, undefined],
+    [{}, undefined],
+    [[undefined], undefined],
+    [[() => 1], undefined],
+    [[1], [undefined]],
+    [[1], { a: undefined }],
+    [[1], { 0: undefined }],
+  ] as [unknown, unknown][]) {
+    assertEquals(stringifyGetQuery(args, meta), undefined);
+  }
+});
+
+test("url: tryBuildGetUrl strict JSON eligibility, metadata, length limit and fallback", () => {
   assertEquals(DEFAULT_MAX_URL_LENGTH, 2000);
   const base = "https://api.example.com/api";
-  const success = tryBuildGetUrl(base, ["Graph", "aQuery"], { json: ["foo", 123] });
+  const empty = tryBuildGetUrl(base, ["Graph", "aQuery"], []);
+  assertEquals(empty instanceof URL, true);
+  assertEquals(empty!.toString(), `${base}/Graph.aQuery`);
+  assertEquals(empty!.search, "");
+
+  const success = tryBuildGetUrl(base, ["Graph", "aQuery"], ["foo", 123]);
   assertEquals(success instanceof URL, true);
-  assertEquals(
-    success!.toString(),
-    `${base}/Graph.aQuery?${stringifyJsonURL({ json: ["foo", 123] })}`,
-  );
+  assertEquals(success!.toString(), `${base}/Graph.aQuery?args=foo,123`);
+  assertEquals(parseGetQuery(success!.search).args, ["foo", 123]);
+
+  const withMeta = tryBuildGetUrl(base, ["Graph", "aQuery"], ["x"], {
+    meta: { 0: "bigint" },
+  });
+  assertEquals(withMeta instanceof URL, true);
+  assertEquals(withMeta!.toString(), `${base}/Graph.aQuery?args=x&meta=(0:bigint)`);
+  assertEquals(parseGetQuery(withMeta!.search, { codec: "web" }), {
+    args: ["x"],
+    meta: { 0: "bigint" },
+  });
+
+  const withRootMeta = tryBuildGetUrl(base, ["Graph", "aQuery"], ["x"], {
+    meta: "date",
+  });
+  assertEquals(withRootMeta instanceof URL, true);
+  assertEquals(withRootMeta!.toString(), `${base}/Graph.aQuery?args=x&meta=date`);
+  assertEquals(parseGetQuery(withRootMeta!.search, { codec: "web" }), {
+    args: ["x"],
+    meta: "date",
+  });
+
+  const escaped = tryBuildGetUrl(base, ["Graph", "aQuery"], ["a,b", "a&b=c", "a=b"]);
+  assertEquals(escaped instanceof URL, true);
+  assertEquals(parseGetQuery(escaped!.search).args, ["a,b", "a&b=c", "a=b"]);
 
   const withProtoKey = JSON.parse('{"__proto__":1}');
   const protoSuccess = tryBuildGetUrl(base, ["Graph", "aQuery"], [withProtoKey]);
   assertEquals(protoSuccess instanceof URL, true);
-  const parsedProto = parseJsonURL(protoSuccess!.search) as any[];
+  const parsedProto = parseGetQuery(protoSuccess!.search).args as any[];
   assertEquals(Object.hasOwn(parsedProto[0], "__proto__"), true);
   assertEquals(parsedProto[0].__proto__, 1);
 
@@ -493,8 +554,126 @@ test("url: tryBuildGetUrl strict JSON eligibility, length limit and fallback", (
   ]) {
     assertEquals(tryBuildGetUrl(base, ["Graph", "aQuery"], value), undefined);
   }
+  assertEquals(tryBuildGetUrl(base, ["Graph", "aQuery"], [1], { maxUrlLength: 10 }), undefined);
+
+  const metaText = { blob: "x".repeat(100) };
+  const withoutMetaUrl = tryBuildGetUrl(base, ["Graph", "aQuery"], ["ok"]);
+  const limit = withoutMetaUrl!.toString().length + 10;
   assertEquals(
-    tryBuildGetUrl(base, ["Graph", "aQuery"], { a: 1 }, { maxUrlLength: 10 }),
+    tryBuildGetUrl(base, ["Graph", "aQuery"], ["ok"], { maxUrlLength: limit }),
+    withoutMetaUrl,
+  );
+  assertEquals(
+    tryBuildGetUrl(base, ["Graph", "aQuery"], ["ok"], {
+      meta: { 0: "bigint", blob: "x".repeat(100) },
+      maxUrlLength: limit,
+    }),
     undefined,
   );
+  assertEquals(
+    tryBuildGetUrl(base, ["Graph", "aQuery"], ["ok"], {
+      meta: "date",
+      maxUrlLength: withoutMetaUrl!.toString().length + 5,
+    }),
+    undefined,
+  );
+  assertEquals((stringifyJsonURL(metaText) ?? "").length > 100, true);
+});
+
+test("url: parseGetQuery handles empty queries and strict query params", () => {
+  assertEquals(parseGetQuery(""), { args: [] });
+  assertEquals(parseGetQuery("?"), { args: [] });
+  assertEquals(parseGetQuery("?args="), { args: [] });
+  assertEquals(parseGetQuery("args="), { args: [] });
+  assertEquals(parseGetQuery("args=1"), { args: [1] });
+  assertEquals(parseGetQuery("?args=1,2"), { args: [1, 2] });
+  assertEquals(parseGetQuery("args=(1,2)"), { args: [[1, 2]] });
+  assertEquals(parseGetQuery("args=(a:1)"), { args: [{ a: 1 }] });
+
+  const args = ["a,b", "a&b=c", "a=b", "a+b", " ", ""];
+  const query = stringifyGetQuery(args)!;
+  assertEquals(parseGetQuery(query).args, args);
+
+  const meta = { 0: "bigint", "a.b": "date" } as const;
+  const withMeta = stringifyGetQuery(["x", "y"], meta)!;
+  assertEquals(withMeta, "args=x,y&meta=(0:bigint,a.b:date)");
+  const parsed = parseGetQuery(withMeta, { codec: "web" });
+  assertEquals(parsed.args, ["x", "y"]);
+  assertEquals(parsed.meta, meta);
+  assertEquals(parseGetQuery("args=&meta=bigint", { codec: "web" }), {
+    args: [],
+    meta: "bigint",
+  });
+  assertEquals(parseGetQuery("args=1&meta=date", { codec: "web" }), {
+    args: [1],
+    meta: "date",
+  });
+  assertEquals(parseGetQuery("args=1&meta=(0:date,1:bigint)", { codec: "web" }), {
+    args: [1],
+    meta: { 0: "date", 1: "bigint" },
+  });
+
+  const invalid = [
+    "foo=1",
+    "args=1&args=2",
+    "args=1&foo=2",
+    "args=1&",
+    "&args=1",
+    "args=1&&meta=date",
+    "args",
+    "=1",
+    "meta=date",
+    "meta=date&args=1",
+    "args=1&meta=",
+    "args=1&meta=42",
+    "args=1&meta=null",
+    "args=1&meta=()",
+    "args=1&meta=notatag",
+    "args=1&meta=(a:42)",
+    "args=1&meta=(a:bogus)",
+    "args=1&meta=(v:1,values:number)",
+    "args=1&meta=(v:1)",
+    "args=1&meta=(v:2,values:bigint)",
+    "args=1&meta=(",
+    "args=!",
+    "args=(1",
+  ];
+  for (const input of invalid) {
+    assertThrows(() => parseGetQuery(input, { codec: "web" }), Error, undefined, input);
+  }
+  const jsonIgnoredMetaCases: [string, unknown[]][] = [
+    ["args=1&meta=date", [1]],
+    ["args=&meta=(0:date,1:bigint)", []],
+    ["args=1&meta=", [1]],
+    ["args=1&meta=notatag", [1]],
+    ["args=1&meta=42", [1]],
+    ["args=1&meta=()", [1]],
+    ["args=1&meta=(v:1,values:number)", [1]],
+    ["args=1&meta=(v:2,values:bigint)", [1]],
+    ["args=1&meta=%ZZ", [1]],
+  ];
+  for (const [input, expectedArgs] of jsonIgnoredMetaCases) {
+    assertEquals(parseGetQuery(input), { args: expectedArgs }, input);
+    assertEquals(parseGetQuery(input, { codec: "json" }), { args: expectedArgs }, input);
+    assertEquals("meta" in parseGetQuery(input), false, input);
+  }
+
+  const invalidJson = [
+    "foo=1",
+    "args=1&args=2",
+    "args=1&meta=date&meta=ignored",
+    "args=1&foo=2",
+    "args=1&",
+    "&args=1",
+    "args",
+    "=1",
+    "meta=date",
+    "meta=date&args=1",
+    "args=!",
+    "args=(1",
+  ];
+  for (const input of invalidJson) {
+    assertThrows(() => parseGetQuery(input), Error, undefined, input);
+    assertThrows(() => parseGetQuery(input, { codec: "json" }), Error, undefined, input);
+  }
 });

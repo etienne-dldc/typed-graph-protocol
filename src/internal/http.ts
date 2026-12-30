@@ -22,5 +22,5 @@ export function buildTransportHeaders(
 export async function decodeJsonResponse<T>(response: Response, codec: TCodec): Promise<T> {
   await checkResponse(response);
   const text = await response.text();
-  return codec.decode(JSON.parse(text)) as T;
+  return codec.decodeEnvelope(JSON.parse(text)) as T;
 }

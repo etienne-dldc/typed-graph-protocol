@@ -19,15 +19,19 @@ import type {
   TTypesBase as RootTTypesBase,
   TVariables as RootTVariables,
   TWebEnvelope as RootTWebEnvelope,
+  TWebMeta as RootTWebMeta,
   TWebMetaNode as RootTWebMetaNode,
   TWebMetaValues as RootTWebMetaValues,
+  TWebArgsEnvelope as RootTWebArgsEnvelope,
 } from "typed-graph-protocol";
 import * as webCodecSubpath from "typed-graph-protocol/codec/web";
 import {
   webCodecDecode,
   webCodecEncode,
   CodecErreur,
+  type TWebArgsEnvelope,
   type TWebEnvelope,
+  type TWebMeta,
   type TWebMetaNode,
   type TWebMetaValues,
 } from "typed-graph-protocol/codec/web";
@@ -205,11 +209,27 @@ describe("package hygiene", () => {
     const nestedNode: TWebMetaNode = "bigint";
     const rootMetaValues: RootTWebMetaValues = { a: metaNode, b: nestedNode };
     const metaValues: TWebMetaValues = rootMetaValues;
-    const rootEnvelope: RootTWebEnvelope = { json: null, meta: { v: 1, values: metaValues } };
+    const rootEnvelope: RootTWebEnvelope = { data: null, meta: metaValues };
     const envelope: TWebEnvelope = rootEnvelope;
     const roundTripEnvelope: RootTWebEnvelope = envelope;
-    assertEquals(roundTripEnvelope.meta?.v, 1);
-    assertEquals(roundTripEnvelope.meta?.values, metaValues);
+    assertEquals(roundTripEnvelope.meta, metaValues);
+    const rootTagMeta: RootTWebMeta = "date";
+    const directMeta: TWebMeta = rootTagMeta;
+    const rootTagEnvelope: RootTWebEnvelope = { data: "2024-01-15", meta: directMeta };
+    const tagEnvelope: TWebEnvelope = rootTagEnvelope;
+    assertEquals(tagEnvelope.meta, "date");
+    const rootArgsEnvelope: RootTWebArgsEnvelope = {
+      args: [1],
+      meta: metaValues,
+    };
+    const argsEnvelope: TWebArgsEnvelope = rootArgsEnvelope;
+    assertEquals(argsEnvelope.args, [1]);
+    const taggedArgsEnvelope: TWebArgsEnvelope = { args: ["2024-01-15"], meta: "date" };
+    assertEquals(taggedArgsEnvelope.meta, "date");
+    assertEquals(typeof root.webCodecEncodeArgs, "function");
+    assertEquals(typeof root.webCodecDecodeArgs, "function");
+    assertEquals(root.webCodecEncodeArgs, webCodecSubpath.webCodecEncodeArgs);
+    assertEquals(root.webCodecDecodeArgs, webCodecSubpath.webCodecDecodeArgs);
     const refWithoutParams: ApiRefType = { kind: "ref", name: "Node" };
     const refWithParams: ApiRefType = {
       kind: "ref",
@@ -251,6 +271,8 @@ describe("package hygiene", () => {
     assertEquals(root.stringifyJsonURL, stringifyJsonURL);
     assertEquals(root.parseJsonURL, parseJsonURL);
     assertEquals(root.tryBuildGetUrl, tryBuildGetUrl);
+    assertEquals(typeof root.stringifyGetQuery, "function");
+    assertEquals(typeof root.parseGetQuery, "function");
     assertEquals(root.DEFAULT_MAX_URL_LENGTH, DEFAULT_MAX_URL_LENGTH);
     assertEquals(root.JSONURL_LIMITS, JSONURL_LIMITS);
     assertEquals(typeof root.buildEndpointUrl, "function");

@@ -9,11 +9,11 @@ call known endpoints directly.
 TGP v1 has a compact core and two optional companions:
 
 - **Core v1** defines the API tree, plain-JSON discovery, endpoint addressing,
-  `query`/`mutation`/`stream` endpoints, plain-JSON `POST` transport, SSE
-  streaming, error payloads and schema builtins.
+  `query`/`mutation`/`stream` endpoints, unified JSON envelopes for `POST`
+  requests and responses, SSE streaming, error payloads and schema builtins.
 - The **codec extension** defines two codec names: `"json"` (the default plain
-  JSON behavior with no envelope) and `"web"` (an optional strict envelope for
-  values ordinary JSON cannot preserve).
+  JSON codec using only the unified envelope) and `"web"` (an optional strict
+  tagged metadata envelope for values ordinary JSON cannot preserve).
 - The **URL encoding extension** adds optional `getSupport` modes and URL query
   encoding for read endpoints (`query` and `stream`), with a `POST` fallback.
   Mutations remain `POST`-only.
@@ -27,16 +27,17 @@ TGP v1 has a compact core and two optional companions:
 - **Typed and self-describing.** One discovery URL exposes namespaces, endpoints,
   arguments, result types and named declarations.
 - **A small, readable base.** Endpoint URLs are dot-separated paths, the
-  endpoint type is declared explicitly, ordinary JSON travels over `POST`, and
-  streams use SSE. Discovery is always plain JSON so a client can read it before
-  it knows which endpoint codec is in use.
+  endpoint type is declared explicitly, ordinary JSON travels over `POST`
+  inside `{ "args": [...] }` / `{ "data": ... }` envelopes, and streams use
+  SSE. Discovery is always plain JSON so a client can read it before it knows
+  which endpoint codec is in use.
 - **Optional preservation of rich values.** `"json"` is the default codec and
   uses ordinary JSON. Optional `"web"` preserves dates, bigints, URLs, regexps,
-  special numbers, `undefined` and Temporal values. No other codec names exist
-  in v1.
+  special numbers, `undefined` and Temporal values through optional `meta`.
+  No other codec names exist in v1.
 - **Optional inspectable GET requests.** Short reads can put strict JSON
-  arguments in an AQF query string, falling back to `POST` for other values or
-  long URLs.
+  arguments in AQF `args` and optional Web Codec `meta` query parameters,
+  falling back to `POST` for other values or long URLs.
 
 **Non-goals:** schema authoring or parsing, authentication/TLS, rate limiting,
 custom codecs or tags, routing/CORS/caching policy, versioning beyond
@@ -58,13 +59,18 @@ TGP consists of a few simple pieces:
   `"stream"`. `query` and `stream` are read endpoints; `mutation` is a write.
   `returns` describes the result value or each streamed item.
 - **Transport.** Endpoint URLs are
-  `<apiBaseUrl>/<segment>.<segment>...`. Arguments are a positional JSON array:
-  in the `POST` body for base calls, or in the URL query for optional read `GET`
-  calls. Query and mutation requests must accept JSON. Stream requests require
+  `<apiBaseUrl>/<segment>.<segment>...`. `POST` request bodies are always
+  `{ "args": [...] }` (with optional `meta` used by the Web Codec; `"json"`
+  never emits `meta` and ignores it if present); query/mutation responses are
+  always `{ "data": ... }` (with optional `meta`), and each SSE `message`
+  event's `data` is always `{ "data": ..., "meta"?: ... }`. Optional
+  read `GET` calls encode arguments (and optional `meta`) in the URL query.
+  Query and mutation requests must accept JSON. Stream requests require
   `Accept: text/event-stream` and return SSE.
-- **Companions.** A codec transforms endpoint arguments, results, and stream
-  items; error payloads always remain plain JSON. `getSupport` can widen read
-  endpoints to also accept `GET`; mutations never leave `POST`.
+- **Companions.** The selected codec handles endpoint arguments, results and
+  stream items inside those envelopes; discovery and error payloads always
+  remain plain JSON. `getSupport` can widen read endpoints to also accept
+  `GET`; mutations never leave `POST`.
 
 Discovery is optional for calls. If a client already knows the endpoint path,
 call form, codec (`"json"` default or `"web"`) and `getSupport` mode (default
@@ -109,7 +115,7 @@ call form, codec (`"json"` default or `"web"`) and `getSupport` mode (default
 The only required core fields are `protocolVersion` and `api`. Both companion
 fields are optional:
 
-- Missing `codec` means the default `"json"` plain-JSON behavior. Explicit
+- Missing `codec` means the default `"json"` plain-JSON envelope behavior. Explicit
   `"codec": "json"` is valid and equivalent to omitting it.
 - Missing `getSupport` means `"emptyOnly"`. Explicit `"getSupport": "never"` is
   also valid and makes reads `POST`-only.
@@ -117,15 +123,21 @@ fields are optional:
 With `getSupport` omitted (default `"emptyOnly"`) or set to `"urlEncoded"`, a
 zero-argument read endpoint (`query` or `stream`) uses `GET <endpointUrl>` with
 no query string. With explicit `"getSupport": "never"`, or with non-empty
-arguments under `"emptyOnly"`, calls use `POST`: body `[]` or the positional
-argument array under `"json"`, or the corresponding `"web"` envelope (for
-example `{"json":[]}` or `{"json":[10]}`). For `[10]`:
+arguments under `"emptyOnly"`, calls use `POST` with a unified request envelope:
+body `{"args":[...]}` for both `"json"` and `"web"`, with optional `"meta"`
+used only by `"web"` (`"json"` never emits `"meta"` and ignores it if present).
+For `[10]`:
 
-- `"json"` POST body: `[10]`
-- `"web"` POST body: `{"json":[10]}`
-- `urlEncoded` GET: `GET /api/Graph.todos?(json:(10))`
+- `"json"` POST body: `{"args":[10]}`
+- `"web"` POST body: `{"args":[10]}` (or e.g. `{"args":["x","123n"],"meta":{"1":"bigint"}}` for tagged values; `meta` is a direct root tag string or path-to-tag map)
+- `urlEncoded` GET: `GET /api/Graph.todos?args=10`
+- Web `urlEncoded` GET with tagged values:
+  `GET /api/Graph.todos?args=...&meta=AQF(meta)`
 
-With `getSupport: "emptyOnly"`, non-empty arguments still use `POST`. The same
+Query and mutation responses use `{"data": ...}` (plus optional direct `meta`
+tag string or path map for `"web"`; `"json"` ignores `meta` if present), and
+each SSE `message` event uses the same data envelope. With
+`getSupport: "emptyOnly"`, non-empty arguments still use `POST`. The same
 GET rules apply to `stream` read endpoints. Query and mutation requests must
 accept JSON; stream `GET` and `POST` requests require `Accept: text/event-stream`
 and return SSE. See [URL encoding](docs/get-url-encoding.md) for the `getSupport`
@@ -223,12 +235,12 @@ Host: api.example.com
 Content-Type: application/json
 Accept: application/json
 
-[10]
+{"args":[10]}
 
 HTTP/1.1 200 OK
 Content-Type: application/json
 
-["Buy milk","Ship v1"]
+{"data":["Buy milk","Ship v1"]}
 ```
 
 ```http
@@ -237,12 +249,12 @@ Host: api.example.com
 Content-Type: application/json
 Accept: application/json
 
-["todo-1","New title"]
+{"args":["todo-1","New title"]}
 
 HTTP/1.1 200 OK
 Content-Type: application/json
 
-true
+{"data":true}
 ```
 
 ```http
@@ -251,16 +263,16 @@ Host: api.example.com
 Content-Type: application/json
 Accept: text/event-stream
 
-[]
+{"args":[]}
 
 HTTP/1.1 200 OK
 Content-Type: text/event-stream
 
 event: message
-data: "created"
+data: {"data":"created"}
 
 event: message
-data: "updated"
+data: {"data":"updated"}
 ```
 
 ## Documentation
@@ -269,13 +281,17 @@ data: "updated"
   work, endpoint types and transport, SSE, error payloads, builtins and naming.
   The normative TypeScript shapes live in
   [`src/discovery.ts`](src/discovery.ts).
-- [Codec specification](docs/web-codecs.md): the closed `"json"` (default plain
-  JSON) and `"web"` codec names, the web envelope and its seven tags. Discovery
-  and endpoint error payloads remain plain JSON. The codec specification links
-  the public source types.
+- [Codec specification](docs/web-codecs.md): the closed `"json"` and `"web"`
+  codec names, unified `args`/`data` envelopes, optional `meta` with fixed
+  per-type tags (including separate tags for each Temporal type), and the
+  public encode/decode helpers. The generic codec does not infer types from
+  untagged strings; parsing stringified BigInt/Temporal values without metadata
+  is a server-handler responsibility. Discovery and endpoint error payloads
+  remain plain JSON.
 - [URL encoding specification](docs/get-url-encoding.md): `getSupport` discovery
-  modes for read endpoints, AQF query syntax, strict JSON eligibility and
-  `POST` fallback, and GET error behavior.
+  modes for read endpoints, `args`/`meta` AQF query syntax, strict parameter
+  parsing, strict JSON eligibility and `POST` fallback, and GET error behavior.
+- [Changelog](CHANGELOG.md): notable changes to this package.
 
 ## NPM package
 
@@ -298,8 +314,8 @@ Client execution options include `codec` (`"json"` default or `"web"`),
 
 ```ts
 import { execQuery, getDiscovery } from "typed-graph-protocol/client";
-import { webCodecEncode } from "typed-graph-protocol/codec/web";
-import { stringifyJsonURL } from "typed-graph-protocol/url";
+import { webCodecEncodeArgs } from "typed-graph-protocol/codec/web";
+import { stringifyGetQuery } from "typed-graph-protocol/url";
 
 const baseUrl = "https://api.example.com/api";
 const discovery = await getDiscovery(baseUrl);
@@ -310,8 +326,8 @@ const todos = await execQuery<Array<{ id: string; title: string }>>(
   { codec: "web", getSupport: "urlEncoded" },
 );
 
-const encoded = webCodecEncode([10]);
-const query = stringifyJsonURL(encoded);
+const argsEnvelope = webCodecEncodeArgs([10]);
+const query = stringifyGetQuery(argsEnvelope.args, argsEnvelope.meta);
 ```
 
 ### Serializing an API tree
