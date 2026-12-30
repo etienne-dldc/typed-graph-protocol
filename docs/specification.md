@@ -186,7 +186,7 @@ The main purpose of endpoint type is to instruct clients on how to interact with
 
 `returns` describes the result type for `query` and `mutation` endpoints, and the type of each streamed item for `stream` endpoints.
 
-Stream responses use `Content-Type: text/event-stream` with Server-Sent Events framing. Each streamed item is sent as a `message` event whose `data` is the JSON-encoded item.
+Successful stream responses return `200` with `Content-Type: text/event-stream` and Server-Sent Events framing. Each streamed item is sent as a `message` event whose `data` is the JSON-encoded item.
 
 Errors after streaming has started are sent as a terminal `error` event whose `data` is a JSON `{ message, code? }` payload.
 
