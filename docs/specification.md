@@ -144,6 +144,8 @@ Discovery is optional for endpoint calls: a client that already knows the endpoi
 
 The `protocolVersion` field indicates the version of the Typed Graph Protocol that the API adheres to. Clients should check this value to ensure compatibility with the API. Currently, the only supported version is `1`.
 
+`protocolVersion` must be the JSON number `1`; a discovery document with a missing, non-number, or other `protocolVersion` is invalid.
+
 ### API Tree
 
 The `api` field contains the API tree, which describes the namespaces and endpoints available in the API. This tree allows clients to discover the structure of the API, including the names of namespaces, the endpoints within each namespace, and the types of arguments and return values for each endpoint.
