@@ -22,20 +22,81 @@ import { createWebTags, findWebTag } from "./tags.ts";
 import type {
   TRestoreContext,
   TWebCodecOptions,
+  TWebMeta,
   TWebMetaNode,
   TWebMetaValues,
   TWebTag,
 } from "./types.ts";
 
-/** Decode a Web Codec envelope with validated options and limits. */
+/** Decode a Web Codec data envelope (`{ data, meta? }`) with validated options and limits. */
 export function decodeWebValue(value: unknown, options: TWebCodecOptions): unknown {
+  return decodeWebEnvelope(value, "data", options, false);
+}
+
+/** Decode a Web Codec arguments envelope (`{ args, meta? }`) into an arguments array. */
+export function decodeWebArgs(value: unknown, options: TWebCodecOptions): unknown[] {
+  return decodeWebEnvelope(value, "args", options, true) as unknown[];
+}
+
+/** Validate a Web Codec metadata object without decoding a payload. */
+export function validateWebMeta(meta: unknown, options: TWebCodecOptions = {}): TWebMeta {
+  assertWebCodecOptions(options);
+  const tags = createWebTags(options.temporal);
+  try {
+    return parseMetaObject(meta, tags);
+  } catch (error) {
+    throw wrapCodecError(error, "decode");
+  }
+}
+
+function parseMetaObject(meta: unknown, tags: readonly TWebTag[]): TWebMeta {
+  if (!isPlainObject(meta) || !hasExactKeys(meta, ["v", "values"]) || meta.v !== 1) {
+    return throwInvalidResult("meta must contain exactly v: 1 and values");
+  }
+  return { v: 1, values: validateMetaValues(meta.values, tags) };
+}
+
+function validateMetaValues(values: unknown, tags: readonly TWebTag[]): TWebMetaValues {
+  const validateMetaNode = (value: unknown): TWebMetaNode => {
+    if (typeof value !== "string") {
+      return throwInvalidResult("metadata tags must be strings");
+    }
+    if (!findWebTag(tags, value)) {
+      return throwCustomTypeNotFound(value);
+    }
+    return value as TWebMetaNode;
+  };
+
+  if (typeof values === "string") {
+    return validateMetaNode(values);
+  }
+  if (!isPlainObject(values)) {
+    return throwInvalidResult("meta.values must be an object or a tag string");
+  }
+  for (const [path, node] of Object.entries(values)) {
+    parseMetaPath(path);
+    validateMetaNode(node);
+  }
+  return values as Record<string, TWebMetaNode>;
+}
+
+function decodeWebEnvelope(
+  data: unknown,
+  field: "args" | "data",
+  options: TWebCodecOptions,
+  requireArray: boolean,
+): unknown {
   assertWebCodecOptions(options);
   const limits = resolveGuardLimits(options);
   const tags = createWebTags(options.temporal);
   const restoreCtx: TRestoreContext = { temporal: options.temporal };
   try {
-    guardDepthAndNodes(value, limits);
-    return restoreData(value, tags, restoreCtx);
+    guardDepthAndNodes(data, limits);
+    const restored = restoreData(data, field, tags, restoreCtx);
+    if (requireArray && !Array.isArray(restored)) {
+      return throwInvalidResult("args must be an array");
+    }
+    return restored;
   } catch (error) {
     throw wrapCodecError(error, "decode");
   }
@@ -43,6 +104,7 @@ export function decodeWebValue(value: unknown, options: TWebCodecOptions): unkno
 
 function restoreData(
   data: unknown,
+  field: "args" | "data",
   tags: readonly TWebTag[],
   restoreCtx: TRestoreContext,
 ): unknown {
@@ -52,44 +114,18 @@ function restoreData(
     json: unknown;
     values?: TWebMetaValues;
   } => {
-    if (!isPlainObject(data) || !hasOwn(data, "json")) {
-      return throwInvalidResult("expected an object with a json property");
+    if (!isPlainObject(data) || !hasOwn(data, field)) {
+      return throwInvalidResult(`expected an object with a ${field} property`);
     }
-    const envelopeKeys = hasOwn(data, "meta") ? ["json", "meta"] : ["json"];
+    const envelopeKeys = hasOwn(data, "meta") ? [field, "meta"] : [field];
     if (!hasExactKeys(data, envelopeKeys)) {
-      return throwInvalidResult("envelope must contain only json and optional meta");
+      return throwInvalidResult(`envelope must contain only ${field} and optional meta`);
     }
-    const json = data.json;
+    const json = data[field];
     const meta = data.meta;
     if (meta === undefined) return { json };
-    if (!isPlainObject(meta) || !hasExactKeys(meta, ["v", "values"]) || meta.v !== 1) {
-      return throwInvalidResult("meta must contain exactly v: 1 and values");
-    }
-    return { json, values: validateMetaValues(meta.values) };
-  };
-
-  const validateMetaValues = (values: unknown): TWebMetaValues => {
-    if (typeof values === "string") {
-      return validateMetaNode(values);
-    }
-    if (!isPlainObject(values)) {
-      return throwInvalidResult("meta.values must be an object or a tag string");
-    }
-    for (const [path, node] of Object.entries(values)) {
-      parseMetaPath(path);
-      validateMetaNode(node);
-    }
-    return values as Record<string, TWebMetaNode>;
-  };
-
-  const validateMetaNode = (value: unknown): TWebMetaNode => {
-    if (typeof value !== "string") {
-      return throwInvalidResult("metadata tags must be strings");
-    }
-    if (!findTag(value)) {
-      return throwCustomTypeNotFound(value);
-    }
-    return value as TWebMetaNode;
+    const validatedMeta = parseMetaObject(meta, tags);
+    return { json, values: validatedMeta.values };
   };
 
   const restoreWithTrie = (value: unknown, trie: TTrieNode): unknown => {

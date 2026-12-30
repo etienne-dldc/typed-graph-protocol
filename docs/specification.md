@@ -92,18 +92,20 @@ Then a client can make a request to the `list` endpoint within the `Graph` names
 POST /api/Graph.list HTTP/1.1
 Content-Type: application/json
 
-[1]
+{"args":[1]}
 
 HTTP/1.1 200 OK
 Content-Type: application/json
 
-[
-  {
-    "id": "1",
-    "title": "Buy milk",
-    "completed": false
-  }
-]
+{
+  "data": [
+    {
+      "id": "1",
+      "title": "Buy milk",
+      "completed": false
+    }
+  ]
+}
 ```
 
 ## Core and extensions
@@ -114,10 +116,12 @@ In the core specification (this document) the following are defined:
   - `query` and `stream`: GET or POST when no arguments are sent, POST when arguments are provided
   - `mutation`: POST only
 - Data is exchanged in JSON format so the schema must only contain JSON-compatible types
-- Endpoint arguments are sent as a positional JSON array in the `POST` body with `Content-Type: application/json`. Query and mutation responses are JSON; stream responses are Server-Sent Events (SSE).
+- Endpoint arguments are sent in the `POST` body with `Content-Type: application/json` as an arguments envelope whose required `args` field is the positional JSON array: `{ args: [...] }`. The Web Codec may add an optional `meta` field; the `"json"` codec never emits `meta` and ignores it if present without validating its contents.
+- Successful query and mutation responses return `200` with `Content-Type: application/json` and a data envelope body `{ data: <value> }`. The Web Codec may add an optional `meta` field; the `"json"` codec never emits `meta` and ignores it if present without validating its contents.
+- Stream responses are Server-Sent Events (SSE). Each streamed item is carried in a `message` event whose `data` field is a data envelope `{ data: <item> }` (with optional `meta` for the Web Codec; the `"json"` codec ignores `meta` if present).
 - Query and mutation requests must send an `Accept` header that accepts `application/json`; stream requests must send `Accept: text/event-stream`.
-- Successful query and mutation responses return `200` with `Content-Type: application/json` and the JSON result body.
-- Error responses use `Content-Type: application/json` and a plain JSON body `{ message, code? }`, regardless of the selected codec; `message` is a required string and `code` is an optional non-empty string.
+- Envelope structural fields are strict: request/response/data envelopes contain only their required `args` or `data` field plus optional `meta`. For the Web Codec, `meta` (when present) contains only `v: 1` and `values`; the `"json"` codec ignores `meta` content without validation.
+- Error responses and SSE `error` events use `Content-Type: application/json` or SSE data with a plain JSON body `{ message, code? }`, regardless of the selected codec; `message` is a required string and `code` is an optional non-empty string. Discovery is also always plain JSON and is never wrapped in an envelope.
 
 On top of the core specification, two extensions are available:
 - [Web Codec](./web-codecs.md): Extends data that can be used by providing additional encoding and decoding capabilities for standard web data types such as `Date`, `URL`, and `Temporal`, `undefined`...
@@ -159,7 +163,7 @@ See [`src/discovery.ts`](../src/discovery.ts) for the full definition of the API
 
 ### Codec
 
-The `codec` field indicates the use of the [Web Codec](./web-codecs.md) extension for encoding and decoding data. If this field is omitted, it defaults to `"json"`. If this field is `"json"`, the API uses standard JSON encoding. If it is `"web"`, the API uses the Web Codec extension to handle additional web-compatible data types such as `Date`, `URL`, `Temporal`, and `undefined`. See [Web Codec](./web-codecs.md) for more details.
+The `codec` field indicates the use of the [Web Codec](./web-codecs.md) extension for encoding and decoding data. If this field is omitted, it defaults to `"json"`. Both codecs use the unified `args`/`data` envelopes described above. With `"json"`, payload values are ordinary JSON, `meta` is never emitted, and any `meta` field present is ignored. With `"web"`, the API may add `meta` to preserve additional web-compatible data types such as `Date`, `URL`, `Temporal`, and `undefined`, using fixed per-type tags in `meta.values` and a string payload for `BigInt` and each `Temporal` type. Metadata paths are relative to the envelope's `args` or `data` value. The generic Web Codec decoder leaves untagged strings unchanged; a server handler that knows the expected field type may parse stringified `BigInt`/`Temporal` input itself, including without `meta`. See [Web Codec](./web-codecs.md) for more details.
 
 ### GET Support
 
@@ -201,9 +205,9 @@ The main purpose of endpoint type is to instruct clients on how to interact with
 
 `returns` describes the result type for `query` and `mutation` endpoints, and the type of each streamed item for `stream` endpoints.
 
-Successful stream responses return `200` with `Content-Type: text/event-stream` and Server-Sent Events framing. Each streamed item is sent as a `message` event whose `data` is the JSON-encoded item.
+Successful stream responses return `200` with `Content-Type: text/event-stream` and Server-Sent Events framing. Each streamed item is sent as a `message` event whose `data` is a JSON-encoded data envelope `{ data: <item>, meta?: ... }`; `meta` is used only by `"web"` and is ignored by `"json"`.
 
-Errors after streaming has started are sent as a terminal `error` event whose `data` is a JSON `{ message, code? }` payload.
+Errors after streaming has started are sent as a terminal `error` event whose `data` is a plain JSON `{ message, code? }` payload. Error events are never wrapped in an envelope or decoded by the selected codec.
 
 ## Endpoint and Namespace Naming
 

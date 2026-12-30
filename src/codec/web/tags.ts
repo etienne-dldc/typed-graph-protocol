@@ -2,73 +2,182 @@ import { CodecErreur, createCodecError } from "../../internal/codec-errors.ts";
 import {
   getGlobalTemporal,
   getTemporalKind,
-  isTemporalTypeName,
+  type TTemporalConstructor,
   type TTemporalNamespace,
+  type TTemporalTypeName,
 } from "../../internal/temporal.ts";
 import { invalidCustomTypeValue } from "./errors.ts";
 import { hasExactKeys, isPlainObject, safeJson } from "./helpers.ts";
-import type { TWebTag } from "./types.ts";
+import type { TRestoreContext, TTemporalTagName, TWebTag } from "./types.ts";
 
-const BIGINT_DIGITS = /^(?:0|[1-9][0-9]*)$/;
+const BIGINT_WIRE = /^(?:0|-?[1-9][0-9]*)n$/;
 
-function createTemporalTag(injectedTemporal?: TTemporalNamespace): TWebTag {
+const TEMPORAL_TAG_BY_KIND: Record<TTemporalTypeName, TTemporalTagName> = {
+  Instant: "temporal.instant",
+  ZonedDateTime: "temporal.zonedDateTime",
+  PlainDateTime: "temporal.plainDateTime",
+  PlainDate: "temporal.plainDate",
+  PlainTime: "temporal.plainTime",
+  PlainYearMonth: "temporal.plainYearMonth",
+  PlainMonthDay: "temporal.plainMonthDay",
+  Duration: "temporal.duration",
+};
+
+const YEAR = "(?:[+-][0-9]{6}|[0-9]{4})";
+const DATE = `${YEAR}-[0-9]{2}-[0-9]{2}`;
+const TIME = "[0-9]{2}:[0-9]{2}:[0-9]{2}(?:\\.[0-9]{1,9})?";
+const OFFSET = "(?:Z|[+-][0-9]{2}:[0-9]{2}(?::[0-9]{2})?)";
+const ZONE = "\\[[^\\]]+\\](?:\\[[^\\]]+\\])*";
+
+interface TTemporalWirePattern {
+  readonly kind: TTemporalTypeName;
+  readonly pattern: RegExp;
+}
+
+const TEMPORAL_WIRE_PATTERNS: readonly TTemporalWirePattern[] = [
+  {
+    kind: "ZonedDateTime",
+    pattern: new RegExp(`^${DATE}T${TIME}${OFFSET}${ZONE}$`),
+  },
+  {
+    kind: "Instant",
+    pattern: new RegExp(`^${DATE}T${TIME}Z$`),
+  },
+  {
+    kind: "PlainDateTime",
+    pattern: new RegExp(`^${DATE}T${TIME}$`),
+  },
+  {
+    kind: "PlainDate",
+    pattern: new RegExp(`^${DATE}$`),
+  },
+  {
+    kind: "PlainTime",
+    pattern: new RegExp(`^${TIME}$`),
+  },
+  {
+    kind: "PlainYearMonth",
+    pattern: new RegExp(`^${YEAR}-[0-9]{2}$`),
+  },
+  {
+    kind: "PlainMonthDay",
+    pattern: /^[0-9]{2}-[0-9]{2}$/,
+  },
+  {
+    kind: "Duration",
+    pattern:
+      /^-?P(?=[0-9]|T[0-9])(?:[0-9]+(?:\.[0-9]+)?Y)?(?:[0-9]+(?:\.[0-9]+)?M)?(?:[0-9]+(?:\.[0-9]+)?W)?(?:[0-9]+(?:\.[0-9]+)?D)?(?:T(?=[0-9])(?:[0-9]+(?:\.[0-9]+)?H)?(?:[0-9]+(?:\.[0-9]+)?M)?(?:[0-9]+(?:\.[0-9]+)?S)?)?$/,
+  },
+];
+
+function resolveTemporalNamespace(
+  injectedTemporal?: TTemporalNamespace,
+  ctx?: TRestoreContext,
+): TTemporalNamespace | undefined {
+  if (injectedTemporal !== undefined) return injectedTemporal;
+  if (ctx?.temporal !== undefined) return ctx.temporal;
+  return getGlobalTemporal();
+}
+
+function getTemporalConstructor(
+  namespace: TTemporalNamespace | undefined,
+  kind: TTemporalTypeName,
+): TTemporalConstructor | undefined {
+  const ctor = namespace?.[kind];
+  if (!ctor || typeof ctor.from !== "function") return undefined;
+  return ctor;
+}
+
+function getTemporalWirePattern(kind: TTemporalTypeName): RegExp | undefined {
+  return TEMPORAL_WIRE_PATTERNS.find((entry) => entry.kind === kind)?.pattern;
+}
+
+function restoreTemporalValue(
+  kind: TTemporalTypeName,
+  tag: TTemporalTagName,
+  value: unknown,
+  injectedTemporal: TTemporalNamespace | undefined,
+  ctx?: TRestoreContext,
+): unknown {
+  if (typeof value !== "string") {
+    throw invalidCustomTypeValue(
+      tag,
+      `Invalid serialized Temporal.${kind}: expected a string, received ${safeJson(value)}`,
+    );
+  }
+  const namespace = resolveTemporalNamespace(injectedTemporal, ctx);
+  const ctor = getTemporalConstructor(namespace, kind);
+  if (!ctor) {
+    throw createCodecError(
+      `Cannot restore Temporal.${kind}: Temporal constructor is not available`,
+      {
+        code: "TemporalUnavailable",
+        tag,
+        cause: new Error(`Temporal.${kind} is not available`),
+      },
+    );
+  }
+  let parsed: unknown;
+  try {
+    parsed = ctor.from(value);
+  } catch (error) {
+    throw invalidCustomTypeValue(
+      tag,
+      `Invalid serialized Temporal.${kind} value: ${JSON.stringify(value)}`,
+      error,
+    );
+  }
+  if (getTemporalKind(parsed) === kind) {
+    let textual: unknown;
+    try {
+      textual = (parsed as { toString(): string }).toString();
+    } catch (error) {
+      throw invalidCustomTypeValue(
+        tag,
+        `Invalid serialized Temporal.${kind} value: ${JSON.stringify(value)}`,
+        error,
+      );
+    }
+    if (textual !== value) {
+      throw invalidCustomTypeValue(
+        tag,
+        `Invalid serialized Temporal.${kind} value: expected canonical string, received ${JSON.stringify(value)}`,
+      );
+    }
+  } else {
+    const pattern = getTemporalWirePattern(kind);
+    if (!pattern || !pattern.test(value)) {
+      throw invalidCustomTypeValue(
+        tag,
+        `Invalid serialized Temporal.${kind} value: ${JSON.stringify(value)}`,
+      );
+    }
+  }
+  return parsed;
+}
+
+function createTemporalTag(
+  kind: TTemporalTypeName,
+  injectedTemporal?: TTemporalNamespace,
+): TWebTag {
+  const tag = TEMPORAL_TAG_BY_KIND[kind];
   return {
-    name: "temporal",
-    check: (value) => getTemporalKind(value) !== undefined,
+    name: tag,
+    check: (value) => getTemporalKind(value) === kind,
     sanitize: (value) => {
-      const kind = getTemporalKind(value);
-      if (!kind) {
-        throw invalidCustomTypeValue("temporal", "Invalid Temporal value");
+      if (getTemporalKind(value) !== kind) {
+        throw invalidCustomTypeValue(tag, "Invalid Temporal value");
       }
       const textual = (value as { toString(): string }).toString();
       if (typeof textual !== "string") {
         throw invalidCustomTypeValue(
-          "temporal",
+          tag,
           "Invalid Temporal value: toString() did not return a string",
         );
       }
-      return { kind, value: textual };
+      return textual;
     },
-    restore: (value, ctx) => {
-      if (
-        !isPlainObject(value) ||
-        !hasExactKeys(value, ["kind", "value"]) ||
-        !isTemporalTypeName(value.kind) ||
-        typeof value.value !== "string"
-      ) {
-        throw invalidCustomTypeValue(
-          "temporal",
-          `Invalid serialized Temporal value: ${safeJson(value)}`,
-        );
-      }
-      const kind = value.kind;
-      const namespace =
-        injectedTemporal !== undefined
-          ? injectedTemporal
-          : ctx.temporal !== undefined
-            ? ctx.temporal
-            : getGlobalTemporal();
-      const ctor = namespace?.[kind];
-      if (!ctor || typeof ctor.from !== "function") {
-        throw createCodecError(
-          `Cannot restore Temporal.${kind}: Temporal constructor is not available`,
-          {
-            code: "TemporalUnavailable",
-            tag: "temporal",
-            cause: new Error(`Temporal.${kind} is not available`),
-          },
-        );
-      }
-      try {
-        return ctor.from(value.value);
-      } catch (error) {
-        throw invalidCustomTypeValue(
-          "temporal",
-          `Invalid serialized Temporal.${kind} value: ${JSON.stringify(value.value)}`,
-          error,
-        );
-      }
-    },
+    restore: (value, ctx) => restoreTemporalValue(kind, tag, value, injectedTemporal, ctx),
   };
 }
 
@@ -127,33 +236,21 @@ export function createWebTags(temporal?: TTemporalNamespace): readonly TWebTag[]
   const bigintTag: TWebTag = {
     name: "bigint",
     check: (value) => typeof value === "bigint",
-    sanitize: (value) => {
-      const bigint = value as bigint;
-      const negative = bigint < 0n;
-      const digits = (negative ? -bigint : bigint).toString();
-      return { negative, digits };
-    },
+    sanitize: (value) => `${(value as bigint).toString()}n`,
     restore: (value) => {
-      if (!isPlainObject(value) || !hasExactKeys(value, ["negative", "digits"])) {
-        throw invalidCustomTypeValue("bigint", `Invalid serialized bigint: ${safeJson(value)}`);
-      }
-      const { negative, digits } = value;
-      if (typeof negative !== "boolean" || typeof digits !== "string") {
-        throw invalidCustomTypeValue("bigint", `Invalid serialized bigint: ${safeJson(value)}`);
-      }
-      if (!BIGINT_DIGITS.test(digits)) {
+      if (typeof value !== "string") {
         throw invalidCustomTypeValue(
           "bigint",
-          `Invalid serialized bigint digits: ${JSON.stringify(digits)}`,
+          `Invalid serialized bigint: expected a string, received ${safeJson(value)}`,
         );
       }
-      if (negative && digits === "0") {
+      if (!BIGINT_WIRE.test(value)) {
         throw invalidCustomTypeValue(
           "bigint",
-          "Invalid serialized bigint: negative zero is not canonical",
+          `Invalid serialized bigint: ${JSON.stringify(value)}`,
         );
       }
-      return BigInt(negative ? `-${digits}` : digits);
+      return BigInt(value.slice(0, -1));
     },
   };
 
@@ -254,7 +351,9 @@ export function createWebTags(temporal?: TTemporalNamespace): readonly TWebTag[]
     urlTag,
     regexpTag,
     numberTag,
-    createTemporalTag(temporal),
+    ...(Object.keys(TEMPORAL_TAG_BY_KIND) as TTemporalTypeName[]).map((kind) =>
+      createTemporalTag(kind, temporal),
+    ),
     undefinedTag,
   ];
 }

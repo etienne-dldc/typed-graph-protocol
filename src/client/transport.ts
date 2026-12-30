@@ -1,13 +1,23 @@
-import type { TCodec } from "../codec/web/index.ts";
+import type { TCodec, TCodecEncodedPayload } from "../codec/web/index.ts";
 import type { TGPGetMode } from "../discovery.ts";
 import { buildTransportHeaders, decodeJsonResponse } from "../internal/http.ts";
 import { readSse } from "../internal/sse.ts";
 import { checkResponse } from "../internal/transport-errors.ts";
 import { buildEndpointUrl, DEFAULT_MAX_URL_LENGTH, tryBuildGetUrl } from "../url/index.ts";
 
+type TEndpointField = "args" | "data";
+
 type TReadRequest =
   | { readonly method: "GET"; readonly url: URL }
   | { readonly method: "POST"; readonly url: URL; readonly encodedArgs: unknown };
+
+function buildEndpointEnvelope(field: TEndpointField, payload: TCodecEncodedPayload): unknown {
+  const envelope: Record<string, unknown> = { [field]: payload.value };
+  if (payload.meta !== undefined) {
+    envelope.meta = payload.meta;
+  }
+  return envelope;
+}
 
 function selectReadRequest(
   baseUrl: string,
@@ -19,17 +29,26 @@ function selectReadRequest(
   if (args.length === 0 && getSupport !== "never") {
     return { method: "GET", url: buildEndpointUrl(baseUrl, path) };
   }
-  const encodedArgs = codec.encode(args);
+  const payload = codec.encode(args);
   if (getSupport === "never" || getSupport === "emptyOnly") {
-    return { method: "POST", url: buildEndpointUrl(baseUrl, path), encodedArgs };
+    return {
+      method: "POST",
+      url: buildEndpointUrl(baseUrl, path),
+      encodedArgs: buildEndpointEnvelope("args", payload),
+    };
   }
-  const getUrl = tryBuildGetUrl(baseUrl, path, encodedArgs, {
+  const getUrl = tryBuildGetUrl(baseUrl, path, payload.value, {
     maxUrlLength: DEFAULT_MAX_URL_LENGTH,
+    meta: payload.meta,
   });
   if (getUrl) {
     return { method: "GET", url: getUrl };
   }
-  return { method: "POST", url: buildEndpointUrl(baseUrl, path), encodedArgs };
+  return {
+    method: "POST",
+    url: buildEndpointUrl(baseUrl, path),
+    encodedArgs: buildEndpointEnvelope("args", payload),
+  };
 }
 
 async function postEncodedJson<T>(
@@ -87,7 +106,7 @@ export async function sendMutation<T>(
   init: RequestInit | undefined,
   codec: TCodec,
 ): Promise<T> {
-  const encodedArgs = codec.encode(args);
+  const encodedArgs = buildEndpointEnvelope("args", codec.encode(args));
   return postEncodedJson<T>(buildEndpointUrl(baseUrl, path), encodedArgs, init, codec);
 }
 
@@ -119,5 +138,5 @@ export async function* sendStream<T>(
 ): AsyncIterable<T> {
   const request = selectReadRequest(baseUrl, path, args, codec, getSupport);
   const response = await fetchStreamResponse(request, init);
-  yield* readSse<T>(response, (value) => codec.decode(value));
+  yield* readSse<T>(response, (value) => codec.decodeEnvelope(value));
 }

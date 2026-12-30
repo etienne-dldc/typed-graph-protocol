@@ -1,4 +1,5 @@
 import { guardDepthAndNodes, resolveGuardLimits } from "../../internal/guard.ts";
+import { createCodecError } from "../../internal/codec-errors.ts";
 import {
   throwCycleDetected,
   throwInvalidJsonValue,
@@ -16,10 +17,27 @@ import {
 import { addAnnotations } from "./metadata.ts";
 import { assertWebCodecOptions } from "./options.ts";
 import { createWebTags } from "./tags.ts";
-import type { TSanitizeNode, TWebCodecOptions, TWebMetaNode, TWebTag } from "./types.ts";
+import type {
+  TCodecEncodedPayload,
+  TSanitizeNode,
+  TWebCodecOptions,
+  TWebMeta,
+  TWebMetaNode,
+  TWebTag,
+} from "./types.ts";
 
-/** Encode a value into a Web Codec envelope with validated options and limits. */
-export function encodeWebValue(value: unknown, options: TWebCodecOptions): unknown {
+/** Encode an arguments array into a Web Codec payload. */
+export function encodeWebArgs(args: unknown, options: TWebCodecOptions): TCodecEncodedPayload {
+  if (!Array.isArray(args)) {
+    throw createCodecError("Expected an arguments array for Web Codec encoding", {
+      code: "EncodeFailed",
+    });
+  }
+  return encodeWebPayload(args, options);
+}
+
+/** Encode a value into a Web Codec payload (encoded value plus optional metadata). */
+export function encodeWebPayload(value: unknown, options: TWebCodecOptions): TCodecEncodedPayload {
   assertWebCodecOptions(options);
   const limits = resolveGuardLimits(options);
   const tags = createWebTags(options.temporal);
@@ -31,7 +49,7 @@ export function encodeWebValue(value: unknown, options: TWebCodecOptions): unkno
   }
 }
 
-function sanitizeData(data: unknown, tags: readonly TWebTag[]): unknown {
+function sanitizeData(data: unknown, tags: readonly TWebTag[]): TCodecEncodedPayload {
   const active = new WeakSet<object>();
 
   const traverse = (item: unknown, path: string): TSanitizeNode => {
@@ -109,23 +127,11 @@ function sanitizeData(data: unknown, tags: readonly TWebTag[]): unknown {
   };
 
   const result = traverse(data, "$");
+  let meta: TWebMeta | undefined;
   if (result.type !== undefined) {
-    return {
-      json: result.json,
-      meta: {
-        values: result.type,
-        v: 1,
-      },
-    };
+    meta = { v: 1, values: result.type };
+  } else if (result.children) {
+    meta = { v: 1, values: result.children };
   }
-  if (result.children) {
-    return {
-      json: result.json,
-      meta: {
-        values: result.children,
-        v: 1,
-      },
-    };
-  }
-  return { json: result.json };
+  return meta === undefined ? { value: result.json } : { value: result.json, meta };
 }
