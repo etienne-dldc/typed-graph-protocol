@@ -51,11 +51,11 @@ describe("serializeApiTree", () => {
       output,
       `export interface Graph {
   /** @endpoint query */
-  hello: (name: string) => Promise<string>;
+  hello: (name: string) => string;
   /** @endpoint mutation */
-  setName: () => Promise<boolean>;
+  setName: () => boolean;
   /** @endpoint stream */
-  ticks: () => AsyncIterable<number>;
+  ticks: () => number;
 }
 `,
     );
@@ -296,7 +296,7 @@ export interface Admin {
      * List profiles.
      * @endpoint query
      */
-    "list-all": () => Promise<Profile[]>;
+    "list-all": () => Profile[];
   };
   empty: {};
 }
@@ -336,9 +336,9 @@ export interface Profile {}
     assertStringIncludes(output, "@endpoint query");
     assertStringIncludes(output, "@endpoint mutation");
     assertStringIncludes(output, "@endpoint stream");
-    assertStringIncludes(output, "queryOne: () => Promise<string>;");
-    assertStringIncludes(output, "mutateOne: () => Promise<boolean>;");
-    assertStringIncludes(output, "streamOne: () => AsyncIterable<number>;");
+    assertStringIncludes(output, "queryOne: () => string;");
+    assertStringIncludes(output, "mutateOne: () => boolean;");
+    assertStringIncludes(output, "streamOne: () => number;");
     assertEquals(
       output,
       `export interface Ops {
@@ -346,11 +346,11 @@ export interface Profile {}
    * Query one
    * @endpoint query
    */
-  queryOne: () => Promise<string>;
+  queryOne: () => string;
   /** @endpoint mutation */
-  mutateOne: () => Promise<boolean>;
+  mutateOne: () => boolean;
   /** @endpoint stream */
-  streamOne: () => AsyncIterable<number>;
+  streamOne: () => number;
 }
 `,
     );
@@ -393,7 +393,7 @@ export interface Profile {}
       output,
       `export interface Graph {
   /** @endpoint query */
-  hello: () => Promise<string>;
+  hello: () => string;
 }
 
 export type Other = number;
@@ -498,7 +498,7 @@ export type Other = number;
     assertStringIncludes(output, "export type of<type> =");
     assertStringIncludes(
       output,
-      "run: (string: string, number?: number, type: boolean, of: string) => Promise<of>;",
+      "run: (string: string, number?: number, type: boolean, of: string) => of;",
     );
     assertValidTypeScript(output);
   });
