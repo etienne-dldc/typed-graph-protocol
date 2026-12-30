@@ -64,3 +64,16 @@ Each supported runtime type uses a fixed tag in `meta.values`:
 | `NaN`, `Infinity`, `-Infinity`, `-0` | `number` | `"NaN"`, `"Infinity"`, `"-Infinity"`, or `"NegZero"` |
 | Temporal values | `temporal` | `{ kind, value }` |
 | `undefined` | `undefined` | `null` |
+
+## Metadata paths
+
+`meta.values` is either a root metadata node or a map from JSON paths to metadata nodes. A metadata node is `[tag]`. Paths join object keys and array indices with `.`; literal `.` and `\` in keys are escaped as `\.` and `\\`.
+
+For example, `{ a: undefined, b: 1 }` encodes as:
+
+```json
+{
+  "json": { "a": null, "b": 1 },
+  "meta": { "v": 1, "values": { "a": ["undefined"] } }
+}
+```
