@@ -92,7 +92,6 @@ export async function sendMutation<T>(
 async function fetchStreamResponse(
   request: TReadRequest,
   init: RequestInit | undefined,
-  codec: TCodec,
 ): Promise<Response> {
   const response = await fetch(request.url, {
     ...init,
@@ -103,7 +102,7 @@ async function fetchStreamResponse(
       Accept: "text/event-stream",
     }),
   });
-  await checkResponse(response, (value) => codec.decode(value));
+  await checkResponse(response);
   return response;
 }
 
@@ -116,6 +115,6 @@ export async function* sendStream<T>(
   getMode: TGPGetMode,
 ): AsyncIterable<T> {
   const request = selectReadRequest(baseUrl, path, args, codec, getMode);
-  const response = await fetchStreamResponse(request, init, codec);
+  const response = await fetchStreamResponse(request, init);
   yield* readSse<T>(response, (value) => codec.decode(value));
 }

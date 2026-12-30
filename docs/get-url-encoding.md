@@ -58,8 +58,8 @@ without fetching discovery.
 
 The codec companion is unchanged: it does not alter codec rules (`"json"` default
 plain JSON or optional `"web"`), endpoint types, API tree shape, results, stream
-encoding or codec-aware errors. This extension only adds `getSupport`, GET URL
-modes, GET URL-size limits and their errors.
+encoding, or error payloads (always plain JSON). This extension only adds
+`getSupport`, GET URL modes, GET URL-size limits and their errors.
 
 Endpoint types come from `ApiEndpoint.type` ([core §3](specification.md#3-describing-an-api-with-the-typed-graph),
 [§4](specification.md#4-endpoints-and-transport-rules),
@@ -490,10 +490,9 @@ A server implementing this extension, in addition to core, must satisfy:
   `Request URL exceeds the maximum length of <N>`) as JSON before parsing the
   query (reference default `8192`, configurable).
 - **Preserve core behavior.** **MUST** keep POST behavior, results and errors per
-  core (with selected codec behavior: `"json"` plain JSON or optional `"web"`
-  codec-aware errors). Stream GET argument failures follow core stream rules:
-  pre-stream `405`/`406`/`413`/`414` JSON, other argument failures SSE `200`
-  `error`.
+  core. Error payloads always remain plain JSON, regardless of the selected
+  codec. Stream GET argument failures follow core stream rules: pre-stream
+  `405`/`406`/`413`/`414` JSON, other argument failures SSE `200` `error`.
 
 ### 7.2 Client requirements
 
@@ -530,8 +529,8 @@ A client implementing this extension, in addition to core, must satisfy:
   `Accept: application/json`; stream requests send `Accept: text/event-stream`
   and use SSE after fallback.
 - **Handle errors and never GET mutations.** **MUST** handle `400`/`414` and
-  stream errors per core error handling, using selected codec decoding (`"json"`
-  plain JSON or `"web"` codec-aware parsing). Stream GET argument failures after
+  stream errors per core error handling; error payloads are always plain JSON,
+  regardless of the selected codec. Stream GET argument failures after
   pre-stream checks use SSE `200` `error`. **MUST NOT** attempt GET for mutation
   endpoints.
 

@@ -743,7 +743,8 @@ describe("direct query and mutation operations", () => {
     );
   });
 
-  test("non-2xx responses use codec-aware decode with safe raw/plain fallbacks", async () => {
+  test("non-2xx responses stay plain JSON even with the web codec selected", async () => {
+    const wrappedError = webCodecEncode({ message: "wrapped error", code: "E_WRAPPED" });
     const cases: {
       label: string;
       response: () => Response;
@@ -753,22 +754,20 @@ describe("direct query and mutation operations", () => {
       body: unknown;
     }[] = [
       {
-        label: "web-wrapped error",
+        label: "plain JSON error",
         response: () =>
-          envelopeResponse({ message: "wrapped error", code: "E_WRAPPED" }, 400, "Bad Request"),
-        status: 400,
-        message: "wrapped error",
-        code: "E_WRAPPED",
-        body: { message: "wrapped error", code: "E_WRAPPED" },
+          jsonResponse({ message: "plain error", code: "E_PLAIN" }, 500, "Server Error"),
+        status: 500,
+        message: "plain error",
+        code: "E_PLAIN",
+        body: { message: "plain error", code: "E_PLAIN" },
       },
       {
-        label: "plain JSON fallback",
-        response: () =>
-          jsonResponse({ message: "plain fallback", code: "E_PLAIN" }, 500, "Server Error"),
-        status: 500,
-        message: "plain fallback",
-        code: "E_PLAIN",
-        body: { message: "plain fallback", code: "E_PLAIN" },
+        label: "web-wrapped error is not decoded",
+        response: () => jsonResponse(wrappedError, 400, "Bad Request"),
+        status: 400,
+        message: "HTTP error! status: 400",
+        body: wrappedError,
       },
       {
         label: "raw text",
@@ -899,7 +898,7 @@ describe("direct streaming operations", () => {
     );
   });
 
-  test("execStream surfaces SSE error events with codec decoding and safe fallbacks", async () => {
+  test("execStream surfaces SSE error events as plain JSON without codec decoding", async () => {
     const sseCase = async (
       raw: string,
       expectedMessage: string,
@@ -928,15 +927,16 @@ describe("direct streaming operations", () => {
     };
 
     await sseCase(
-      `event: error\ndata: ${JSON.stringify(webCodecEncode({ message: "boom", code: "E_STREAM" }))}\n\n`,
-      "boom",
-      "E_STREAM",
-    );
-    await sseCase(
       `event: error\ndata: {"message":"plain","code":"E_PLAIN"}\n\n`,
       "plain",
       "E_PLAIN",
     );
+    const wrappedError = webCodecEncode({ message: "wrapped", code: "E_WRAPPED" });
+    const wrappedCase = await sseCase(
+      `event: error\ndata: ${JSON.stringify(wrappedError)}\n\n`,
+      "[object Object]",
+    );
+    assertEquals(wrappedCase.body, wrappedError);
     const rawTextError = await sseCase(
       "event: error\ndata: raw failure text\n\n",
       "raw failure text",
@@ -949,7 +949,7 @@ describe("direct streaming operations", () => {
   test("execStream yields values before a later SSE error event and rejects", async () => {
     const raw =
       `event: message\ndata: ${JSON.stringify(webCodecEncode(1))}\n\n` +
-      `event: error\ndata: ${JSON.stringify(webCodecEncode({ message: "later boom" }))}\n\n`;
+      `event: error\ndata: {"message":"later boom"}\n\n`;
     await withMockFetch(
       (input, init) => {
         const req = record(input, init);
@@ -1010,7 +1010,7 @@ describe("direct streaming operations", () => {
       (input, init) => {
         const req = record(input, init);
         if (isDiscoveryUrl(req.url)) throw new Error("unexpected discovery request");
-        return envelopeResponse(
+        return jsonResponse(
           { message: "method not allowed", code: "E_METHOD" },
           405,
           "Method Not Allowed",
@@ -1393,11 +1393,7 @@ describe("direct streaming operations", () => {
       (input, init) => {
         const req = record(input, init);
         if (isDiscoveryUrl(req.url)) throw new Error("unexpected discovery request");
-        return envelopeResponse(
-          { message: "forbidden stream", code: "E_FORBIDDEN" },
-          403,
-          "Forbidden",
-        );
+        return jsonResponse({ message: "forbidden stream", code: "E_FORBIDDEN" }, 403, "Forbidden");
       },
       async (calls) => {
         const error = await assertRejects<TransportError>(

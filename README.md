@@ -66,9 +66,9 @@ TGP consists of a few simple pieces:
   calls. Query and mutation responses are JSON, so query and mutation requests
   must accept JSON; the package client sends `Accept: application/json` by
   default. Stream requests require `Accept: text/event-stream` and return SSE.
-- **Companions.** A codec transforms endpoint arguments, results, stream items
-  and endpoint errors. `getSupport` can widen read endpoints to also accept
-  `GET`; mutations never leave `POST`.
+- **Companions.** A codec transforms endpoint arguments, results, and stream
+  items; error payloads always remain plain JSON. `getSupport` can widen read
+  endpoints to also accept `GET`; mutations never leave `POST`.
 
 Discovery is optional for calls. If a client already knows the endpoint path,
 call form, codec (`"json"` default or `"web"`) and GET mode (default `"emptyOnly"`),
@@ -278,9 +278,9 @@ data: "updated"
   conformance. The normative TypeScript shapes live in
   [`src/discovery.ts`](src/discovery.ts).
 - [Codec specification](docs/web-codecs.md): the closed `"json"` (default plain
-  JSON) and `"web"` codec names, the web envelope and its seven tags, error
-  handling and conformance. The public codec types live in the linked source
-  files.
+  JSON) and `"web"` codec names, the web envelope and its seven tags, and codec
+  errors. Discovery and endpoint error payloads remain plain JSON. The public
+  codec types live in the linked source files.
 - [URL encoding specification](docs/get-url-encoding.md): `getSupport` discovery
   modes for read endpoints, AQF query syntax, client self-check and `POST`
   fallback, and server limits.

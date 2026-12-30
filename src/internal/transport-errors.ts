@@ -75,10 +75,7 @@ function extractErrorFields(value: unknown): { message?: string; code?: string }
   return { message, code };
 }
 
-export async function responseToTransportError(
-  response: Response,
-  decode?: (value: unknown) => unknown,
-): Promise<TransportError> {
+export async function responseToTransportError(response: Response): Promise<TransportError> {
   let text = "";
   try {
     text = await response.text();
@@ -97,26 +94,7 @@ export async function responseToTransportError(
     }
   }
 
-  let decoded = body;
-  let decodedFields: { message?: string; code?: string } | undefined;
-  if (isJson && decode !== undefined) {
-    try {
-      const candidate = decode(parsed);
-      if (candidate !== undefined) {
-        decoded = candidate;
-      } else {
-        decoded = parsed;
-      }
-      decodedFields = extractErrorFields(decoded);
-    } catch {
-      decoded = parsed;
-    }
-  }
-
-  const fields =
-    decodedFields ??
-    (isJson ? extractErrorFields(decoded) : undefined) ??
-    (isJson ? extractErrorFields(parsed) : undefined);
+  const fields = isJson ? extractErrorFields(parsed) : undefined;
 
   const message =
     fields?.message !== undefined ? fields.message : `HTTP error! status: ${response.status}`;
@@ -125,16 +103,13 @@ export async function responseToTransportError(
     status: response.status,
     statusText: response.statusText,
     code: fields?.code,
-    body: decoded,
+    body,
     response,
   });
 }
 
-export async function checkResponse(
-  response: Response,
-  decode?: (value: unknown) => unknown,
-): Promise<void> {
+export async function checkResponse(response: Response): Promise<void> {
   if (!response.ok) {
-    throw await responseToTransportError(response, decode);
+    throw await responseToTransportError(response);
   }
 }
