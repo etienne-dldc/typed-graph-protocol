@@ -1,6 +1,6 @@
 export const TGP_PROTOCOL_VERSION = 1;
 
-export type TGPCodecName = "web";
+export type TGPCodecName = "json" | "web";
 
 export type TGPGetMode = "never" | "emptyOnly" | "urlEncoded";
 
@@ -117,15 +117,15 @@ export interface DiscoveryV1 {
   protocolVersion: 1;
   api: ApiTree;
   /**
-   * Optional codec advertisement from the codec extension. When absent, the
-   * base protocol uses plain JSON values without a named codec.
+   * Optional codec name. When absent, the default is `"json"` (plain JSON).
+   * `"web"` enables the strict web codec.
    */
   codec?: TGPCodecName;
   /**
-   * Optional GET support advertisement for query endpoints. When absent,
-   * clients treat it as `"never"`.
+   * Optional getSupport advertisement for read endpoints (query and stream).
+   * When absent, clients treat it as `"never"`.
    */
-  get?: TGPGetMode;
+  getSupport?: TGPGetMode;
 }
 
 export type TGPDiscovery = DiscoveryV1;

@@ -8,6 +8,7 @@ import type {
   ApiRefType,
   ApiType,
   ApiTypeDeclaration,
+  TGPCodecName,
   TGPDiscoveryOptions as RootTGPDiscoveryOptions,
   TGPExecOptions as RootTGPExecOptions,
   TGPGetMode,
@@ -25,7 +26,10 @@ import {
   type TWebMetaValues,
 } from "typed-graph-protocol/codec/web";
 import * as discoverySubpath from "typed-graph-protocol/discovery";
-import type { TGPGetMode as DiscoveryGetMode } from "typed-graph-protocol/discovery";
+import type {
+  TGPCodecName as DiscoveryCodecName,
+  TGPGetMode as DiscoveryGetMode,
+} from "typed-graph-protocol/discovery";
 import * as clientSubpath from "typed-graph-protocol/client";
 import {
   execMutation,
@@ -154,9 +158,13 @@ describe("package hygiene", () => {
     };
     const rootExecOptions: RootTGPExecOptions = execOptions;
     const clientExecOptions: TGPExecOptions = rootExecOptions;
+    const jsonExecOptions: RootTGPExecOptions = { codec: "json", getMode: "never" };
+    const clientJsonExecOptions: TGPExecOptions = jsonExecOptions;
     assertEquals(clientDiscoveryOptions.init?.method, "GET");
     assertEquals(clientExecOptions.codec, "web");
     assertEquals(clientExecOptions.getMode, "urlEncoded");
+    assertEquals(clientJsonExecOptions.codec, "json");
+    assertEquals(clientJsonExecOptions.getMode, "never");
     const rootMetaNode: RootTWebMetaNode = ["date"];
     const metaNode: TWebMetaNode = rootMetaNode;
     const nestedNode: TWebMetaNode = ["date", { value: ["bigint"] }];
@@ -221,6 +229,12 @@ describe("package hygiene", () => {
     const modeFromRoot: TGPGetMode = "emptyOnly";
     const modeFromDiscovery: DiscoveryGetMode = modeFromRoot;
     assertEquals(modeFromDiscovery, "emptyOnly");
+    const jsonCodecFromRoot: TGPCodecName = "json";
+    const webCodecFromRoot: TGPCodecName = "web";
+    const jsonCodecFromDiscovery: DiscoveryCodecName = jsonCodecFromRoot;
+    const webCodecFromDiscovery: DiscoveryCodecName = webCodecFromRoot;
+    assertEquals(jsonCodecFromDiscovery, "json");
+    assertEquals(webCodecFromDiscovery, "web");
 
     const legacyStandardNames = [
       "createStandardClient",
@@ -387,14 +401,15 @@ describe("package hygiene", () => {
   test("JSON discovery fixture uses endpoint type query with plain ApiType returns", () => {
     const raw = readFileSync(resolve("tests/fixtures/discovery-v1.json"), "utf8");
     assertStringIncludes(raw, '"type": "query"');
-    assertStringIncludes(raw, '"get": "urlEncoded"');
+    assertStringIncludes(raw, '"getSupport": "urlEncoded"');
+    assertEquals(raw.includes('"get"'), false);
     assertEquals(raw.includes('"path"'), false);
     assertEquals(raw.includes("QueryResult"), false);
     assertEquals(raw.includes("MutationResult"), false);
     assertEquals(raw.includes("StreamResult"), false);
     const discovery = parseDiscovery(fixture);
     assertEquals(discovery.codec, "web");
-    assertEquals(discovery.get, "urlEncoded");
+    assertEquals(discovery.getSupport, "urlEncoded");
     const endpoint = discovery.api.entries[0].children[0];
     assertEquals(endpoint.kind, "endpoint");
     if (endpoint.kind === "endpoint") {
@@ -406,13 +421,14 @@ describe("package hygiene", () => {
     assertStringIncludes(rawBase, '"type": "query"');
     assertEquals(rawBase.includes('"codec"'), false);
     assertEquals(rawBase.includes('"get"'), false);
+    assertEquals(rawBase.includes('"getSupport"'), false);
     assertEquals(rawBase.includes('"path"'), false);
     assertEquals(rawBase.includes("QueryResult"), false);
     const baseDiscovery = parseDiscovery(baseFixture);
     assertEquals(baseDiscovery.codec, undefined);
     assertEquals(Object.hasOwn(baseDiscovery, "codec"), false);
-    assertEquals(baseDiscovery.get, undefined);
-    assertEquals(Object.hasOwn(baseDiscovery, "get"), false);
+    assertEquals(baseDiscovery.getSupport, undefined);
+    assertEquals(Object.hasOwn(baseDiscovery, "getSupport"), false);
     const baseEndpoint = baseDiscovery.api.entries[0].children[0];
     assertEquals(baseEndpoint.kind, "endpoint");
     if (baseEndpoint.kind === "endpoint") {

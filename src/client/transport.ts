@@ -42,7 +42,10 @@ async function postEncodedJson<T>(
     ...init,
     method: "POST",
     body: JSON.stringify(encodedArgs),
-    headers: buildTransportHeaders(init, { "Content-Type": "application/json" }),
+    headers: buildTransportHeaders(init, {
+      "Content-Type": "application/json",
+      Accept: "application/json",
+    }),
   });
   return decodeJsonResponse<T>(response, codec);
 }
@@ -52,7 +55,10 @@ async function getJson<T>(url: URL, init: RequestInit | undefined, codec: TCodec
     ...init,
     method: "GET",
     body: undefined,
-    headers: buildTransportHeaders(init, { "Content-Type": "application/json" }),
+    headers: buildTransportHeaders(init, {
+      "Content-Type": "application/json",
+      Accept: "application/json",
+    }),
   });
   return decodeJsonResponse<T>(response, codec);
 }

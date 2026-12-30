@@ -32,5 +32,6 @@ export function resolveClientCodec(options: TGPExecOptions): TCodec {
   if (options.codec === "web") {
     return resolveWebCodec(options);
   }
+  // Omitted codec and explicit "json" both use the plain-JSON identity codec.
   return baseJsonCodec;
 }
