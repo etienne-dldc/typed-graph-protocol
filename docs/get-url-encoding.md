@@ -35,10 +35,10 @@ The positional arguments are always an array, but the top-level AQF array wrappe
 - `[[1,2]]` → `args=(1,2)`
 - `[{"a":1}]` → `args=(a:1)`
 
-The `meta` parameter encodes the same Web Codec metadata object used in the body/SSE envelope (`{ "v": 1, "values": ... }`) as a single AQF value. Metadata paths remain relative to `args`. For example, a Web Codec GET with one `Date` and one `BigInt` argument uses:
+The `meta` parameter encodes the same direct Web Codec metadata value used in the body/SSE envelope as a single AQF value: a root tag string (for example `meta=date`) or a path-to-tag map (for example `meta=(0:date,1:bigint)`). There is no version wrapper inside `meta`. Metadata paths remain relative to `args`. For example, a Web Codec GET with one `Date` and one `BigInt` argument uses:
 
 ```http
-GET /api/Graph.todos?args=2024-01-15T00:00:00.000Z,123n&meta=(v:1,values:(0:date,1:bigint))
+GET /api/Graph.todos?args=2024-01-15T00:00:00.000Z,123n&meta=(0:date,1:bigint)
 ```
 
 The JSON codec never emits a `meta` query parameter. If a `meta` parameter is present with the `"json"` codec, it is accepted and ignored without validating its AQF or content and is not returned in the parsed result.
@@ -58,7 +58,7 @@ Servers parse GET queries strictly:
 - Only the `args` and optional `meta` parameters are allowed, at most once each, with `args` before `meta`; duplicate or unknown parameters are invalid. These structural rules apply to both codecs.
 - `args` is parsed as the elements of an AQF array; empty or absent `args` means `[]`. Invalid AQF or a decoded value that is not an array is invalid.
 - An empty/absent query represents `args: []`.
-- `meta` is used only by the `"web"` codec. With `"web"`, when present it must be non-empty, valid AQF, and a valid Web Codec metadata object with known tags and valid paths; when the Web Codec needs metadata it must be supplied in `meta`. With `"json"`, any `meta` value (including empty or malformed AQF) is accepted and ignored, not validated, and omitted from the parsed result.
+- `meta` is used only by the `"web"` codec. With `"web"`, when present it must be non-empty, valid AQF, and a valid direct Web Codec metadata value (a known root tag string or a path-to-tag map with known tags and valid paths); when the Web Codec needs metadata it must be supplied in `meta`. With `"json"`, any `meta` value (including empty or malformed AQF) is accepted and ignored, not validated, and omitted from the parsed result.
 
 ## AQF encoding
 

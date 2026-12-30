@@ -129,9 +129,9 @@ function sanitizeData(data: unknown, tags: readonly TWebTag[]): TCodecEncodedPay
   const result = traverse(data, "$");
   let meta: TWebMeta | undefined;
   if (result.type !== undefined) {
-    meta = { v: 1, values: result.type };
+    meta = result.type;
   } else if (result.children) {
-    meta = { v: 1, values: result.children };
+    meta = result.children;
   }
   return meta === undefined ? { value: result.json } : { value: result.json, meta };
 }

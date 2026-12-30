@@ -129,14 +129,14 @@ used only by `"web"` (`"json"` never emits `"meta"` and ignores it if present).
 For `[10]`:
 
 - `"json"` POST body: `{"args":[10]}`
-- `"web"` POST body: `{"args":[10]}` (or `{"args":[...],"meta":{...}}` for tagged values)
+- `"web"` POST body: `{"args":[10]}` (or e.g. `{"args":["x","123n"],"meta":{"1":"bigint"}}` for tagged values; `meta` is a direct root tag string or path-to-tag map)
 - `urlEncoded` GET: `GET /api/Graph.todos?args=10`
 - Web `urlEncoded` GET with tagged values:
   `GET /api/Graph.todos?args=...&meta=AQF(meta)`
 
-Query and mutation responses use `{"data": ...}` (plus optional `meta` for
-`"web"`; `"json"` ignores `meta` if present), and each SSE `message` event uses
-the same data envelope. With
+Query and mutation responses use `{"data": ...}` (plus optional direct `meta`
+tag string or path map for `"web"`; `"json"` ignores `meta` if present), and
+each SSE `message` event uses the same data envelope. With
 `getSupport: "emptyOnly"`, non-empty arguments still use `POST`. The same
 GET rules apply to `stream` read endpoints. Query and mutation requests must
 accept JSON; stream `GET` and `POST` requests require `Accept: text/event-stream`

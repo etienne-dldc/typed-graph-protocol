@@ -876,7 +876,7 @@ describe("direct query and mutation operations", () => {
     }[] = [
       {
         label: "response valid meta",
-        response: () => jsonResponse({ data: "ok", meta: { v: 1, values: "date" } }),
+        response: () => jsonResponse({ data: "ok", meta: "date" }),
       },
       {
         label: "response malformed meta",
@@ -890,16 +890,14 @@ describe("direct query and mutation operations", () => {
         label: "SSE message valid meta",
         stream: true,
         response: () =>
-          sseResponse(
-            `event: message\ndata: ${JSON.stringify({ data: "ok", meta: { v: 1, values: "date" } })}\n\n`,
-          ),
+          sseResponse(`event: message\ndata: ${JSON.stringify({ data: "ok", meta: "date" })}\n\n`),
       },
       {
         label: "SSE message malformed meta",
         stream: true,
         response: () =>
           sseResponse(
-            `event: message\ndata: ${JSON.stringify({ data: "ok", meta: { v: 99, values: "bogus" } })}\n\n`,
+            `event: message\ndata: ${JSON.stringify({ data: "ok", meta: { 0: 99 } })}\n\n`,
           ),
       },
     ];
@@ -938,11 +936,11 @@ describe("direct query and mutation operations", () => {
       },
       {
         label: "extra field alongside meta",
-        response: () => jsonResponse({ data: "ok", meta: { v: 1, values: "date" }, extra: true }),
+        response: () => jsonResponse({ data: "ok", meta: "date", extra: true }),
       },
       {
         label: "missing data",
-        response: () => jsonResponse({ meta: { v: 1, values: "date" } }),
+        response: () => jsonResponse({ meta: "date" }),
       },
     ];
     for (const testCase of cases) {
@@ -973,7 +971,7 @@ describe("direct query and mutation operations", () => {
       },
       {
         label: "missing data",
-        response: () => jsonResponse({ meta: { v: 1, values: "date" } }),
+        response: () => jsonResponse({ meta: "date" }),
       },
       {
         label: "extra envelope field",
@@ -1166,7 +1164,7 @@ describe("direct streaming operations", () => {
   test("execStream rejects malformed event JSON and codec decode errors", async () => {
     const cases = [
       "event: message\ndata: not-json\n\n",
-      `event: message\ndata: ${JSON.stringify({ data: null, meta: { v: 1, values: "bogus" } })}\n\n`,
+      `event: message\ndata: ${JSON.stringify({ data: null, meta: "bogus" })}\n\n`,
     ];
     for (const raw of cases) {
       await withMockFetch(

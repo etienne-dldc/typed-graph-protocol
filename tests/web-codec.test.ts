@@ -152,47 +152,47 @@ describe("strict codec round-trips", () => {
     assertEquals(webCodecEncode({ a: 1 }), { data: { a: 1 } });
     assertEquals(webCodecEncode(new Date("2024-01-15T00:00:00.000Z")), {
       data: "2024-01-15T00:00:00.000Z",
-      meta: { v: 1, values: "date" },
+      meta: "date",
     });
     assertEquals(webCodecEncode(123n), {
       data: "123n",
-      meta: { values: "bigint", v: 1 },
+      meta: "bigint",
     });
     assertEquals(webCodecEncode(-123n), {
       data: "-123n",
-      meta: { values: "bigint", v: 1 },
+      meta: "bigint",
     });
     assertEquals(webCodecEncode(0n), {
       data: "0n",
-      meta: { values: "bigint", v: 1 },
+      meta: "bigint",
     });
     assertEquals(webCodecEncode(new URL("https://example.com/a?x=1")), {
       data: "https://example.com/a?x=1",
-      meta: { values: "url", v: 1 },
+      meta: "url",
     });
     assertEquals(webCodecEncode(/ab/gi), {
       data: { source: "ab", flags: "gi" },
-      meta: { values: "regexp", v: 1 },
+      meta: "regexp",
     });
     assertEquals(webCodecEncode(NaN), {
       data: "NaN",
-      meta: { values: "number", v: 1 },
+      meta: "number",
     });
     assertEquals(webCodecEncode(-0), {
       data: "NegZero",
-      meta: { values: "number", v: 1 },
+      meta: "number",
     });
     assertEquals(webCodecEncode(undefined), {
       data: null,
-      meta: { values: "undefined", v: 1 },
+      meta: "undefined",
     });
     assertEquals(webCodecEncode({ a: undefined, b: 1 }), {
       data: { a: null, b: 1 },
-      meta: { values: { a: "undefined" }, v: 1 },
+      meta: { a: "undefined" },
     });
     assertEquals(webCodecEncode([1, undefined, 2]), {
       data: [1, null, 2],
-      meta: { values: { 1: "undefined" }, v: 1 },
+      meta: { 1: "undefined" },
     });
     assertEquals(
       webCodecEncode({ at: new Date("2024-01-15T00:00:00.000Z"), items: [undefined, 2n] }),
@@ -202,12 +202,9 @@ describe("strict codec round-trips", () => {
           items: [null, "2n"],
         },
         meta: {
-          v: 1,
-          values: {
-            at: "date",
-            "items.0": "undefined",
-            "items.1": "bigint",
-          },
+          at: "date",
+          "items.0": "undefined",
+          "items.1": "bigint",
         },
       },
     );
@@ -220,24 +217,21 @@ describe("strict codec round-trips", () => {
       assertEquals(webCodecEncodeArgs(["Ada", 10]), { args: ["Ada", 10] });
       assertEquals(webCodecEncodeArgs(["x", 123n]), {
         args: ["x", "123n"],
-        meta: { v: 1, values: { 1: "bigint" } },
+        meta: { 1: "bigint" },
       });
       assertEquals(webCodecEncodeArgs([new Date("2024-01-15T00:00:00.000Z"), undefined], options), {
         args: ["2024-01-15T00:00:00.000Z", null],
-        meta: { v: 1, values: { 0: "date", 1: "undefined" } },
+        meta: { 0: "date", 1: "undefined" },
       });
       assertEquals(webCodecDecodeArgs({ args: [] }), []);
-      assertEquals(
-        webCodecDecodeArgs(
-          { args: ["x", "123n"], meta: { v: 1, values: { 1: "bigint" } } },
-          options,
-        ),
-        ["x", 123n],
-      );
+      assertEquals(webCodecDecodeArgs({ args: ["x", "123n"], meta: { 1: "bigint" } }, options), [
+        "x",
+        123n,
+      ]);
       const decoded = webCodecDecodeArgs(
         {
           args: ["2024-01-15", null, "5n"],
-          meta: { v: 1, values: { 0: "temporal.plainDate", 1: "undefined", 2: "bigint" } },
+          meta: { 0: "temporal.plainDate", 1: "undefined", 2: "bigint" },
         },
         options,
       ) as any[];
@@ -273,18 +267,22 @@ describe("strict codec round-trips", () => {
     assertEquals(webCodecDecode({ data: "hello" }), "hello");
     const date = webCodecDecode({
       data: "2024-01-15T00:00:00.000Z",
-      meta: { v: 1, values: "date" },
+      meta: "date",
     }) as Date;
     assertEquals(date instanceof Date, true);
     assertEquals(date.toISOString(), "2024-01-15T00:00:00.000Z");
-    assertEquals(
-      webCodecDecode({ data: [1, null, 2], meta: { v: 1, values: { 1: "undefined" } } }),
-      [1, undefined, 2],
-    );
-    assertEquals(
-      Object.is(webCodecDecode({ data: "NegZero", meta: { v: 1, values: "number" } }), -0),
-      true,
-    );
+    assertEquals(webCodecDecode({ data: [1, null, 2], meta: { 1: "undefined" } }), [
+      1,
+      undefined,
+      2,
+    ]);
+    assertEquals(Object.is(webCodecDecode({ data: "NegZero", meta: "number" }), -0), true);
+    assertEquals(webCodecDecode({ data: 1, meta: {} }), 1);
+    const withValuesKey = webCodecDecode({
+      data: { values: "NaN" },
+      meta: { values: "number" },
+    }) as any;
+    assertEquals(Number.isNaN(withValuesKey.values), true);
   });
 
   test("tagged BigInt and Temporal payloads restore strictly", () => {
@@ -300,11 +298,11 @@ describe("strict codec round-trips", () => {
         [-98765432109876543210n, "-98765432109876543210n"],
       ];
       for (const [bigint, wire] of bigints) {
-        assertEquals(webCodecDecode({ data: wire, meta: { v: 1, values: "bigint" } }), bigint);
+        assertEquals(webCodecDecode({ data: wire, meta: "bigint" }), bigint);
         assertEquals(
           webCodecDecode({
             data: { nested: [wire] },
-            meta: { v: 1, values: { "nested.0": "bigint" } },
+            meta: { "nested.0": "bigint" },
           }),
           { nested: [bigint] },
         );
@@ -327,12 +325,12 @@ describe("strict codec round-trips", () => {
         const wire = value.toString();
         const tag = TEMPORAL_TAGS[kind];
         const candidates = [
-          webCodecDecode({ data: wire, meta: { v: 1, values: tag } }, options),
+          webCodecDecode({ data: wire, meta: tag }, options),
           (
             webCodecDecode(
               {
                 data: { nested: [wire] },
-                meta: { v: 1, values: { "nested.0": tag } },
+                meta: { "nested.0": tag },
               },
               options,
             ) as any
@@ -385,7 +383,7 @@ describe("strict codec round-trips", () => {
       const mixed = webCodecDecode(
         {
           data: { count: "7n", at: "2024-01-15", duration: "P1D", label: "hello", missing: null },
-          meta: { v: 1, values: { missing: "undefined" } },
+          meta: { missing: "undefined" },
         },
         options,
       ) as any;
@@ -399,7 +397,7 @@ describe("strict codec round-trips", () => {
       const mixedTagged = webCodecDecode(
         {
           data: { count: "7n", at: "2024-01-15", label: "hello" },
-          meta: { v: 1, values: { at: "temporal.plainDate" } },
+          meta: { at: "temporal.plainDate" },
         },
         options,
       ) as any;
@@ -464,7 +462,7 @@ describe("strict codec round-trips", () => {
         const encoded = webCodecEncode(value, options) as any;
         assertJsonSafe(encoded);
         assertEquals(encoded.data, value.toString());
-        assertEquals(encoded.meta, { values: TEMPORAL_TAGS[kind], v: 1 });
+        assertEquals(encoded.meta, TEMPORAL_TAGS[kind]);
         const decoded = webCodecDecode(JSON.parse(JSON.stringify(encoded)), options) as any;
         assertEquals(decoded instanceof (Temporal as any)[kind], true, `${kind} instance`);
         assertEquals(decoded.toString(), value.toString(), `${kind} toString`);
@@ -487,7 +485,7 @@ describe("strict codec round-trips", () => {
       const decoded = webCodecDecode(
         {
           data: "2024-01-15",
-          meta: { v: 1, values: "temporal.plainDate" },
+          meta: "temporal.plainDate",
         },
         options,
       );
@@ -497,7 +495,7 @@ describe("strict codec round-trips", () => {
         () =>
           webCodecDecode({
             data: "2024-01-15",
-            meta: { v: 1, values: "temporal.plainDate" },
+            meta: "temporal.plainDate",
           }),
         "missing temporal namespace",
       );
@@ -517,7 +515,7 @@ describe("strict codec round-trips", () => {
           webCodecDecode(
             {
               data: "2024-01-15",
-              meta: { v: 1, values: "temporal.plainDate" },
+              meta: "temporal.plainDate",
             },
             partialOptions,
           ),
@@ -538,7 +536,7 @@ describe("strict codec round-trips", () => {
     };
     const encoded = webCodecEncode(value) as any;
     assertEquals(encoded.data, "2024-01-15");
-    assertEquals(encoded.meta, { values: "temporal.plainDate", v: 1 });
+    assertEquals(encoded.meta, "temporal.plainDate");
   });
 
   test("shared references are duplicated, not preserved", () => {
@@ -695,25 +693,31 @@ describe("strict codec rejections", () => {
       ["missing data", { notData: 1 }],
       ["null", null],
       ["array", []],
-      ["bad meta", { data: 1, meta: [] }],
-      ["empty meta", { data: 1, meta: {} }],
-      ["bad version", { data: 1, meta: { v: 2, values: "number" } }],
-      ["missing version with values", { data: 1, meta: { values: "number" } }],
-      ["meta without values", { data: 1, meta: { v: 1 } }],
+      ["bad meta array", { data: 1, meta: [] }],
+      ["bad meta null", { data: 1, meta: null }],
+      ["bad meta number", { data: 1, meta: 42 }],
+      ["bad meta boolean", { data: 1, meta: true }],
+      ["array root tag", { data: 1, meta: ["number"] }],
+      ["array nested tag", { data: 1, meta: { a: ["number"] } }],
+      ["legacy children tag", { data: 1, meta: ["date", []] }],
+      ["non-string root tag", { data: 1, meta: 42 }],
+      ["non-string nested tag", { data: 1, meta: { a: 42 } }],
+      ["missing nested tag", { data: 1, meta: { a: null } }],
+      ["nested object instead of tag", { data: 1, meta: { a: {} } }],
+      ["legacy v wrapper", { data: 1, meta: { v: 1, values: "number" } }],
+      ["legacy v-only wrapper", { data: 1, meta: { v: 1 } }],
+      [
+        "legacy wrapper with extra field",
+        { data: 1, meta: { v: 1, values: "number", extra: true } },
+      ],
       ["extra envelope field", { data: 1, extra: true }],
-      ["extra meta field", { data: 1, meta: { v: 1, values: "number", extra: true } }],
-      ["array root tag", { data: 1, meta: { v: 1, values: ["number"] } }],
-      ["array nested tag", { data: 1, meta: { v: 1, values: { a: ["number"] } } }],
-      ["legacy children tag", { data: 1, meta: { v: 1, values: ["date", []] } }],
-      ["non-string root tag", { data: 1, meta: { v: 1, values: 42 } }],
-      ["non-string nested tag", { data: 1, meta: { v: 1, values: { a: 42 } } }],
     ];
     for (const [label, input] of cases) {
       const error = expectCodecError(() => webCodecDecode(input), label);
       assertCodecError(error, { code: "InvalidResult", hasCause: true });
     }
     const badPath = expectCodecError(
-      () => webCodecDecode({ data: 1, meta: { v: 1, values: { "a\\x": "undefined" } } }),
+      () => webCodecDecode({ data: 1, meta: { "a\\x": "undefined" } }),
       "invalid meta path",
     );
     assertCodecError(badPath, {
@@ -725,10 +729,7 @@ describe("strict codec rejections", () => {
 
   test("decode rejects unknown tags via CustomTypeNotFound", () => {
     for (const tag of ["map", "set", "error", "bogus", "temporal"]) {
-      const error = expectCodecError(
-        () => webCodecDecode({ data: null, meta: { v: 1, values: tag } }),
-        tag,
-      );
+      const error = expectCodecError(() => webCodecDecode({ data: null, meta: tag }), tag);
       assertCodecError(error, {
         code: "CustomTypeNotFound",
         tag,
@@ -737,7 +738,7 @@ describe("strict codec rejections", () => {
       });
     }
     const nested = expectCodecError(
-      () => webCodecDecode({ data: { x: 1 }, meta: { v: 1, values: { x: "bogus" } } }),
+      () => webCodecDecode({ data: { x: 1 }, meta: { x: "bogus" } }),
       "nested unknown tag",
     );
     assertCodecError(nested, { code: "CustomTypeNotFound", tag: "bogus" });
@@ -792,7 +793,7 @@ describe("strict codec rejections", () => {
       ];
       for (const [label, tag, payload] of badPayloads) {
         const error = expectCodecError(
-          () => webCodecDecode({ data: payload, meta: { v: 1, values: tag } }, options),
+          () => webCodecDecode({ data: payload, meta: tag }, options),
           label,
         );
         assertCodecError(error, {
@@ -808,7 +809,7 @@ describe("strict codec rejections", () => {
           webCodecDecode(
             {
               data: "2024-01-15",
-              meta: { v: 1, values: "temporal.plainDate" },
+              meta: "temporal.plainDate",
             },
             options,
           ) as any
@@ -820,7 +821,7 @@ describe("strict codec rejections", () => {
 
   test("decode rejects unknown metadata tags even when their path is unreachable", () => {
     const error = expectCodecError(
-      () => webCodecDecode({ data: 1, meta: { v: 1, values: { unreachable: "bogus" } } }),
+      () => webCodecDecode({ data: 1, meta: { unreachable: "bogus" } }),
       "unreachable unknown tag",
     );
     assertCodecError(error, { code: "CustomTypeNotFound", tag: "bogus", hasCause: true });

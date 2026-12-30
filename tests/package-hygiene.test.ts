@@ -19,6 +19,7 @@ import type {
   TTypesBase as RootTTypesBase,
   TVariables as RootTVariables,
   TWebEnvelope as RootTWebEnvelope,
+  TWebMeta as RootTWebMeta,
   TWebMetaNode as RootTWebMetaNode,
   TWebMetaValues as RootTWebMetaValues,
   TWebArgsEnvelope as RootTWebArgsEnvelope,
@@ -30,6 +31,7 @@ import {
   CodecErreur,
   type TWebArgsEnvelope,
   type TWebEnvelope,
+  type TWebMeta,
   type TWebMetaNode,
   type TWebMetaValues,
 } from "typed-graph-protocol/codec/web";
@@ -207,17 +209,23 @@ describe("package hygiene", () => {
     const nestedNode: TWebMetaNode = "bigint";
     const rootMetaValues: RootTWebMetaValues = { a: metaNode, b: nestedNode };
     const metaValues: TWebMetaValues = rootMetaValues;
-    const rootEnvelope: RootTWebEnvelope = { data: null, meta: { v: 1, values: metaValues } };
+    const rootEnvelope: RootTWebEnvelope = { data: null, meta: metaValues };
     const envelope: TWebEnvelope = rootEnvelope;
     const roundTripEnvelope: RootTWebEnvelope = envelope;
-    assertEquals(roundTripEnvelope.meta?.v, 1);
-    assertEquals(roundTripEnvelope.meta?.values, metaValues);
+    assertEquals(roundTripEnvelope.meta, metaValues);
+    const rootTagMeta: RootTWebMeta = "date";
+    const directMeta: TWebMeta = rootTagMeta;
+    const rootTagEnvelope: RootTWebEnvelope = { data: "2024-01-15", meta: directMeta };
+    const tagEnvelope: TWebEnvelope = rootTagEnvelope;
+    assertEquals(tagEnvelope.meta, "date");
     const rootArgsEnvelope: RootTWebArgsEnvelope = {
       args: [1],
-      meta: { v: 1, values: metaValues },
+      meta: metaValues,
     };
     const argsEnvelope: TWebArgsEnvelope = rootArgsEnvelope;
     assertEquals(argsEnvelope.args, [1]);
+    const taggedArgsEnvelope: TWebArgsEnvelope = { args: ["2024-01-15"], meta: "date" };
+    assertEquals(taggedArgsEnvelope.meta, "date");
     assertEquals(typeof root.webCodecEncodeArgs, "function");
     assertEquals(typeof root.webCodecDecodeArgs, "function");
     assertEquals(root.webCodecEncodeArgs, webCodecSubpath.webCodecEncodeArgs);

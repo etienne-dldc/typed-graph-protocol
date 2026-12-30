@@ -41,11 +41,8 @@ export type TWebMetaNode = TWebTagName;
 /** Tag metadata for a root value or path-keyed nested values. */
 export type TWebMetaValues = TWebMetaNode | Record<string, TWebMetaNode>;
 
-/** Strict Web Codec metadata shape. Paths are relative to the envelope's args or data value. */
-export interface TWebMeta {
-  v: 1;
-  values: TWebMetaValues;
-}
+/** Direct Web Codec metadata shape: a root tag string or path-keyed tag map. */
+export type TWebMeta = TWebMetaValues;
 
 /** Endpoint result/data envelope: `{ data, meta? }`. */
 export interface TWebEnvelope {

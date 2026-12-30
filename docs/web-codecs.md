@@ -62,16 +62,16 @@ Both envelope forms are JSON objects with one required field and an optional `me
 - Arguments envelope: `{ "args": [...], "meta"?: ... }`. `args` must be an array.
 - Data envelope: `{ "data": ..., "meta"?: ... }`.
 
-`meta` is omitted when no tagged values occur. When present, it contains only `v: 1` and `values`, describing where tagged runtime values appear relative to the envelope's `args` or `data` value. Envelopes contain no fields other than the required field and optional `meta`; `meta` contains no fields other than `v: 1` and `values`.
+`meta` is omitted when no tagged values occur. When present, it is the direct metadata value: either a root tag string when the entire `args` or `data` value is tagged (for example `"date"`), or a plain object mapping JSON paths relative to `args` or `data` to tag strings (for example `{ "1": "bigint" }`). There is no version wrapper inside `meta`; the protocol version is carried by discovery. Envelopes contain no fields other than the required field and optional `meta`; numbers, arrays, `null`, unknown tags, and invalid metadata paths are rejected.
 
-Tagged values are determined solely by `meta.values`; plain JSON strings are never interpreted as tags based on their content or shape. Encoders emit the per-type tag in `meta.values` for every tagged value, including stringified `BigInt` and Temporal values. The generic decoder does not infer types from untagged strings.
+Tagged values are determined solely by `meta`; plain JSON strings are never interpreted as tags based on their content or shape. Encoders emit the per-type tag directly in `meta` for every tagged value, including stringified `BigInt` and Temporal values. The generic decoder does not infer types from untagged strings.
 
 For example, a `Date` result is encoded in a data envelope as:
 
 ```json
 {
   "data": "2024-01-15T00:00:00.000Z",
-  "meta": { "v": 1, "values": "date" }
+  "meta": "date"
 }
 ```
 
@@ -80,13 +80,13 @@ An arguments array containing a `BigInt` is encoded in an arguments envelope as:
 ```json
 {
   "args": ["x", "12345n"],
-  "meta": { "v": 1, "values": { "1": "bigint" } }
+  "meta": { "1": "bigint" }
 }
 ```
 
 ## Tagged values
 
-Each supported runtime type uses a fixed tag in `meta.values`:
+Each supported runtime type uses a fixed tag value in `meta`:
 
 | Runtime value | Tag | Payload in `args`/`data` |
 | --- | --- | --- |
@@ -110,20 +110,20 @@ value's `toString()`. BigInt uses its decimal `toString()` with a trailing `n`.
 
 ## Metadata paths
 
-`meta.values` is either a root tag string or a map from JSON paths to tag strings. Paths are relative to the envelope's `args` or `data` value (they are never prefixed with `args` or `data`) and join object keys and array indices with `.`; literal `.` and `\` in keys are escaped as `\.` and `\\`.
+`meta` is either a root tag string or a map from JSON paths to tag strings. Paths are relative to the envelope's `args` or `data` value (they are never prefixed with `args` or `data`) and join object keys and array indices with `.`; literal `.` and `\` in keys are escaped as `\.` and `\\`.
 
 For example, `{ a: undefined, b: 1 }` as a data value encodes as:
 
 ```json
 {
   "data": { "a": null, "b": 1 },
-  "meta": { "v": 1, "values": { "a": "undefined" } }
+  "meta": { "a": "undefined" }
 }
 ```
 
 ## Decoding
 
-Decoding validates the envelope and its metadata, then restores each tagged value using its fixed tag. Tagged payloads must use the exact string shape for their tag: a canonical Temporal string for the matching `temporal.*` tag, or the `toString()`-plus-`n` form for `bigint`. Untagged strings remain unchanged, even when they look like canonical BigInt or Temporal wire forms, and invalid envelopes, metadata, or tagged payloads reject the value rather than falling back to plain JSON.
+Decoding validates the envelope and its direct metadata value (root tag string or path-to-tag map), then restores each tagged value using its fixed tag. Tagged payloads must use the exact string shape for their tag: a canonical Temporal string for the matching `temporal.*` tag, or the `toString()`-plus-`n` form for `bigint`. Untagged strings remain unchanged, even when they look like canonical BigInt or Temporal wire forms, and invalid envelopes, metadata, or tagged payloads reject the value rather than falling back to plain JSON.
 
 The `webCodecDecode` and `webCodecDecodeArgs` helpers expect data and arguments envelopes respectively; decoding an arguments envelope with the data decoder or vice versa rejects it. The `"json"` codec never emits `meta` and ignores a `meta` field if present without validating it.
 

@@ -465,7 +465,7 @@ test("url: path encode/decode and buildEndpointUrl", () => {
   );
 });
 
-test("url: stringifyGetQuery omits the args array wrapper and appends meta", () => {
+test("url: stringifyGetQuery omits the args array wrapper and appends direct meta", () => {
   assertEquals(stringifyGetQuery([]), "");
   assertEquals(stringifyGetQuery([1]), "args=1");
   assertEquals(stringifyGetQuery([1, 2]), "args=1,2");
@@ -475,11 +475,14 @@ test("url: stringifyGetQuery omits the args array wrapper and appends meta", () 
     stringifyGetQuery(["a,b", "a&b=c", "a=b", "a+b", " ", ""]),
     "args=a!,b,a%26b%3Dc,a%3Db,a!+b,+,!e",
   );
+  assertEquals(stringifyGetQuery(["x"], "date"), "args=x&meta=date");
+  assertEquals(stringifyGetQuery(["x"], { 0: "bigint" }), "args=x&meta=(0:bigint)");
   assertEquals(
-    stringifyGetQuery(["x"], { v: 1, values: { 0: "bigint" } }),
-    "args=x&meta=(v:1,values:(0:bigint))",
+    stringifyGetQuery(["x"], { 0: "date", 1: "bigint" }),
+    "args=x&meta=(0:date,1:bigint)",
   );
-  assertEquals(stringifyGetQuery([], { v: 1, values: "bigint" }), "args=&meta=(v:1,values:bigint)");
+  assertEquals(stringifyGetQuery([], "bigint"), "args=&meta=bigint");
+  assertEquals(stringifyGetQuery([], { 0: "date" }), "args=&meta=(0:date)");
 
   for (const [args, meta] of [
     [undefined, undefined],
@@ -488,6 +491,7 @@ test("url: stringifyGetQuery omits the args array wrapper and appends meta", () 
     [[() => 1], undefined],
     [[1], [undefined]],
     [[1], { a: undefined }],
+    [[1], { 0: undefined }],
   ] as [unknown, unknown][]) {
     assertEquals(stringifyGetQuery(args, meta), undefined);
   }
@@ -507,10 +511,24 @@ test("url: tryBuildGetUrl strict JSON eligibility, metadata, length limit and fa
   assertEquals(parseGetQuery(success!.search).args, ["foo", 123]);
 
   const withMeta = tryBuildGetUrl(base, ["Graph", "aQuery"], ["x"], {
-    meta: { v: 1, values: { 0: "bigint" } },
+    meta: { 0: "bigint" },
   });
   assertEquals(withMeta instanceof URL, true);
-  assertEquals(withMeta!.toString(), `${base}/Graph.aQuery?args=x&meta=(v:1,values:(0:bigint))`);
+  assertEquals(withMeta!.toString(), `${base}/Graph.aQuery?args=x&meta=(0:bigint)`);
+  assertEquals(parseGetQuery(withMeta!.search, { codec: "web" }), {
+    args: ["x"],
+    meta: { 0: "bigint" },
+  });
+
+  const withRootMeta = tryBuildGetUrl(base, ["Graph", "aQuery"], ["x"], {
+    meta: "date",
+  });
+  assertEquals(withRootMeta instanceof URL, true);
+  assertEquals(withRootMeta!.toString(), `${base}/Graph.aQuery?args=x&meta=date`);
+  assertEquals(parseGetQuery(withRootMeta!.search, { codec: "web" }), {
+    args: ["x"],
+    meta: "date",
+  });
 
   const escaped = tryBuildGetUrl(base, ["Graph", "aQuery"], ["a,b", "a&b=c", "a=b"]);
   assertEquals(escaped instanceof URL, true);
@@ -538,7 +556,7 @@ test("url: tryBuildGetUrl strict JSON eligibility, metadata, length limit and fa
   }
   assertEquals(tryBuildGetUrl(base, ["Graph", "aQuery"], [1], { maxUrlLength: 10 }), undefined);
 
-  const metaText = { v: 1, values: { blob: "x".repeat(100) } };
+  const metaText = { blob: "x".repeat(100) };
   const withoutMetaUrl = tryBuildGetUrl(base, ["Graph", "aQuery"], ["ok"]);
   const limit = withoutMetaUrl!.toString().length + 10;
   assertEquals(
@@ -547,8 +565,15 @@ test("url: tryBuildGetUrl strict JSON eligibility, metadata, length limit and fa
   );
   assertEquals(
     tryBuildGetUrl(base, ["Graph", "aQuery"], ["ok"], {
-      meta: { v: 1, values: { 0: "bigint", blob: "x".repeat(100) } },
+      meta: { 0: "bigint", blob: "x".repeat(100) },
       maxUrlLength: limit,
+    }),
+    undefined,
+  );
+  assertEquals(
+    tryBuildGetUrl(base, ["Graph", "aQuery"], ["ok"], {
+      meta: "date",
+      maxUrlLength: withoutMetaUrl!.toString().length + 5,
     }),
     undefined,
   );
@@ -569,14 +594,23 @@ test("url: parseGetQuery handles empty queries and strict query params", () => {
   const query = stringifyGetQuery(args)!;
   assertEquals(parseGetQuery(query).args, args);
 
-  const meta = { v: 1 as const, values: { 0: "bigint", "a.b": "date" } as const };
+  const meta = { 0: "bigint", "a.b": "date" } as const;
   const withMeta = stringifyGetQuery(["x", "y"], meta)!;
+  assertEquals(withMeta, "args=x,y&meta=(0:bigint,a.b:date)");
   const parsed = parseGetQuery(withMeta, { codec: "web" });
   assertEquals(parsed.args, ["x", "y"]);
   assertEquals(parsed.meta, meta);
-  assertEquals(parseGetQuery("args=&meta=(v:1,values:bigint)", { codec: "web" }), {
+  assertEquals(parseGetQuery("args=&meta=bigint", { codec: "web" }), {
     args: [],
-    meta: { v: 1, values: "bigint" },
+    meta: "bigint",
+  });
+  assertEquals(parseGetQuery("args=1&meta=date", { codec: "web" }), {
+    args: [1],
+    meta: "date",
+  });
+  assertEquals(parseGetQuery("args=1&meta=(0:date,1:bigint)", { codec: "web" }), {
+    args: [1],
+    meta: { 0: "date", 1: "bigint" },
   });
 
   const invalid = [
@@ -585,16 +619,22 @@ test("url: parseGetQuery handles empty queries and strict query params", () => {
     "args=1&foo=2",
     "args=1&",
     "&args=1",
-    "args=1&&meta=(v:1,values:bigint)",
+    "args=1&&meta=date",
     "args",
     "=1",
-    "meta=(v:1,values:bigint)",
-    "meta=(v:1,values:bigint)&args=1",
+    "meta=date",
+    "meta=date&args=1",
     "args=1&meta=",
+    "args=1&meta=42",
+    "args=1&meta=null",
+    "args=1&meta=()",
+    "args=1&meta=notatag",
+    "args=1&meta=(a:42)",
+    "args=1&meta=(a:bogus)",
+    "args=1&meta=(v:1,values:number)",
     "args=1&meta=(v:1)",
-    "args=1&meta=(v:1,values:bogus)",
-    "args=1&meta=not",
     "args=1&meta=(v:2,values:bigint)",
+    "args=1&meta=(",
     "args=!",
     "args=(1",
   ];
@@ -602,11 +642,13 @@ test("url: parseGetQuery handles empty queries and strict query params", () => {
     assertThrows(() => parseGetQuery(input, { codec: "web" }), Error, undefined, input);
   }
   const jsonIgnoredMetaCases: [string, unknown[]][] = [
-    ["args=1&meta=(v:1,values:bigint)", [1]],
-    ["args=&meta=(v:1,values:bigint)", []],
+    ["args=1&meta=date", [1]],
+    ["args=&meta=(0:date,1:bigint)", []],
     ["args=1&meta=", [1]],
-    ["args=1&meta=not", [1]],
-    ["args=1&meta=(v:1,values:bogus)", [1]],
+    ["args=1&meta=notatag", [1]],
+    ["args=1&meta=42", [1]],
+    ["args=1&meta=()", [1]],
+    ["args=1&meta=(v:1,values:number)", [1]],
     ["args=1&meta=(v:2,values:bigint)", [1]],
     ["args=1&meta=%ZZ", [1]],
   ];
@@ -619,14 +661,14 @@ test("url: parseGetQuery handles empty queries and strict query params", () => {
   const invalidJson = [
     "foo=1",
     "args=1&args=2",
-    "args=1&meta=not&meta=ignored",
+    "args=1&meta=date&meta=ignored",
     "args=1&foo=2",
     "args=1&",
     "&args=1",
     "args",
     "=1",
-    "meta=not",
-    "meta=not&args=1",
+    "meta=date",
+    "meta=date&args=1",
     "args=!",
     "args=(1",
   ];
