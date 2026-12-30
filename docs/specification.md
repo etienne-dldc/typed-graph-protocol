@@ -111,6 +111,7 @@ In the core specification (this document) the following are defined:
   - `query` and `stream`: GET or POST when no arguments are send, POST when arguments are provided
   - `mutation`: POST only
 - Data is exchanged in JSON format so the schema must only contain JSON-compatible types
+- Endpoint arguments are sent as a positional JSON array in the `POST` body with `Content-Type: application/json`; query and mutation responses are JSON.
 
 On top of the core specification, two extensions are available:
 - [Web Codec](./web-codecs.md): Extends data that can be used by providing additional encoding and decoding capabilities for standard web data types such as `Date`, `URL`, and `Temporal`, `undefined`...
