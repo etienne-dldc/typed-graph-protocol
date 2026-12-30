@@ -283,7 +283,7 @@ data: "updated"
   codec types live in the linked source files.
 - [URL encoding specification](docs/get-url-encoding.md): `getSupport` discovery
   modes for read endpoints, AQF query syntax, strict JSON eligibility and
-  `POST` fallback, and server limits.
+  `POST` fallback, and GET error behavior.
 
 ## NPM package
 
