@@ -162,7 +162,7 @@ See [GET URL Encoding](./get-url-encoding.md) for more details.
 TGP supports 3 types of endpoints:
 - **Query endpoints**: Endpoints that retrieve data without causing side effects.
 - **Mutation endpoints**: Endpoints that modify data and may cause side effects.
-- **Subscription endpoints**: Endpoints that allow clients to subscribe to real-time updates.
+- **Stream endpoints**: Endpoints that stream real-time updates to clients.
 
 > [!NOTE]
 > There are no good way to express endpoint types in TypeScript notation. In this documentation we will use JSDoc-style annotations to indicate the types of endpoints.
@@ -178,7 +178,7 @@ The main purpose of endpoint type is to instruct clients on how to interact with
 
 - **Query endpoints** can be called using GET or POST.
 - **Mutation endpoints** must be called using POST.
-- **Subscription endpoints** must be called using the SSE (Server-Sent Events) protocol (GET or POST).
+- **Stream endpoints** must be called using the SSE (Server-Sent Events) protocol (GET or POST).
 
 ## Endpoint and Namespace Naming
 
