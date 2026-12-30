@@ -1,6 +1,7 @@
 // Adapted from @dldc/erreur (MIT, Copyright (c) 2023 Etienne Dldc) and the
 // CodecErreur catalog. See THIRD_PARTY_NOTICES.md.
 
+/** Error codes produced by the Web Codec. */
 export type TCodecErrorCode =
   | "InvalidJsonValue"
   | "InvalidResult"
@@ -15,18 +16,23 @@ export type TCodecErrorCode =
   | "EncodeFailed"
   | "DecodeFailed";
 
+/** Codec metadata attached to an error. */
 export interface TCodecErreurData {
   readonly code: TCodecErrorCode;
   readonly tag?: string;
   readonly path?: string;
 }
 
+/** Initialization data for a codec error. */
 export interface TCodecErrorInit extends TCodecErreurData {
   readonly cause?: unknown;
 }
 
+/** Read-only store for attaching and reading codec error metadata. */
 export interface TReadonlyCodecErreurStore {
+  /** Test whether an error has codec metadata. */
   has(error: unknown): boolean;
+  /** Read an error's codec metadata, if present. */
   get(error: unknown): TCodecErreurData | undefined;
 }
 
@@ -61,11 +67,13 @@ function createCodecErreurStore(): TCodecErreurStore {
 
 const CodecErreurInternal = createCodecErreurStore();
 
+/** Store for reading codec error metadata attached to thrown errors. */
 export const CodecErreur: TReadonlyCodecErreurStore = Object.freeze({
   has: (error: unknown): boolean => CodecErreurInternal.has(error),
   get: (error: unknown): TCodecErreurData | undefined => CodecErreurInternal.get(error),
 });
 
+/** Create an `Error` with codec metadata attached. */
 export function createCodecError(message: string, init: TCodecErrorInit): Error {
   const { cause, code, tag, path } = init;
   const error = new Error(message, cause !== undefined ? { cause } : undefined);

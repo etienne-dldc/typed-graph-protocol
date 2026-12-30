@@ -3,9 +3,12 @@
 
 import { createCodecError } from "./codec-errors.ts";
 
+/** Default maximum traversal depth for codec guards. */
 export const DEFAULT_MAX_DEPTH = 128;
+/** Default maximum visited nodes for codec guards. */
 export const DEFAULT_MAX_NODES = 100_000;
 
+/** Depth and node limits enforced while traversing codec values. */
 export interface TGuardLimits {
   readonly maxDepth: number;
   readonly maxNodes: number;
@@ -27,6 +30,7 @@ interface TStackEntry {
   readonly path: string;
 }
 
+/** Enforce depth and node limits while traversing a value. */
 export function guardDepthAndNodes(value: unknown, limits: TGuardLimits): void {
   const { maxDepth, maxNodes } = limits;
   const stack: TStackEntry[] = [{ value, depth: 0, path: "$" }];
@@ -84,6 +88,7 @@ export function guardDepthAndNodes(value: unknown, limits: TGuardLimits): void {
   }
 }
 
+/** Resolve effective guard limits from optional overrides. */
 export function resolveGuardLimits(options: {
   readonly maxDepth?: number;
   readonly maxNodes?: number;

@@ -2,6 +2,7 @@
 
 import { CodecErreur } from "./codec-errors.ts";
 
+/** Initialization fields for a `TransportError`. */
 export interface TTransportErrorInit {
   status?: number;
   statusText?: string;
@@ -11,6 +12,7 @@ export interface TTransportErrorInit {
   cause?: unknown;
 }
 
+/** HTTP transport error with optional status, response, body and error code. */
 export class TransportError extends Error {
   readonly status?: number;
   readonly statusText?: string;
@@ -29,10 +31,12 @@ export class TransportError extends Error {
   }
 }
 
+/** Extract a message from an unknown thrown value. */
 export function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
 
+/** Read a codec or provider error code from a thrown value. */
 export function errorCode(error: unknown): string | undefined {
   const codecCode = CodecErreur.get(error)?.code;
   if (codecCode !== undefined) {
@@ -47,11 +51,13 @@ export function errorCode(error: unknown): string | undefined {
   return undefined;
 }
 
+/** JSON error payload shape returned by endpoints. */
 export interface TErrorPayload {
   message: string;
   code?: string;
 }
 
+/** Convert a thrown value into a JSON error payload. */
 export function errorPayload(error: unknown): TErrorPayload {
   const message = errorMessage(error);
   const code = errorCode(error);
@@ -75,6 +81,7 @@ function extractErrorFields(value: unknown): { message?: string; code?: string }
   return { message, code };
 }
 
+/** Convert an HTTP error response into a `TransportError`. */
 export async function responseToTransportError(response: Response): Promise<TransportError> {
   let text = "";
   try {
@@ -108,6 +115,7 @@ export async function responseToTransportError(response: Response): Promise<Tran
   });
 }
 
+/** Throw a `TransportError` when an HTTP response is not successful. */
 export async function checkResponse(response: Response): Promise<void> {
   if (!response.ok) {
     throw await responseToTransportError(response);

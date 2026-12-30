@@ -63,6 +63,7 @@ async function getJson<T>(url: URL, init: RequestInit | undefined, codec: TCodec
   return decodeJsonResponse<T>(response, codec);
 }
 
+/** Send a query endpoint request and decode its result. */
 export async function sendQuery<T>(
   baseUrl: string,
   path: string[],
@@ -78,6 +79,7 @@ export async function sendQuery<T>(
   return await postEncodedJson<T>(request.url, request.encodedArgs, init, codec);
 }
 
+/** Send a mutation endpoint request and decode its result. */
 export async function sendMutation<T>(
   baseUrl: string,
   path: string[],
@@ -106,6 +108,7 @@ async function fetchStreamResponse(
   return response;
 }
 
+/** Send a stream endpoint request and yield decoded SSE items. */
 export async function* sendStream<T>(
   baseUrl: string,
   path: string[],

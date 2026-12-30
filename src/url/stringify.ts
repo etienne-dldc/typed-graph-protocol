@@ -153,6 +153,7 @@ function stringifyValue(
   }
 }
 
+/** Encode a strict JSON value as an AQF query string, or return `undefined` when unsupported. */
 export function stringifyJsonURL(value: unknown): string | undefined {
   return stringifyValue(value, 0, new WeakSet<object>());
 }

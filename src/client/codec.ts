@@ -28,6 +28,7 @@ function resolveWebCodec(options: TGPExecOptions): TCodec {
   };
 }
 
+/** Resolve the codec configured in execution options, defaulting to plain JSON. */
 export function resolveClientCodec(options: TGPExecOptions): TCodec {
   if (options.codec === "web") {
     return resolveWebCodec(options);

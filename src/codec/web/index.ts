@@ -37,10 +37,12 @@ export type {
   TWebTagName,
 } from "./types.ts";
 
+/** Encode a value using the strict Web Codec envelope. */
 export function webCodecEncode(value: unknown, options: TWebCodecOptions = {}): unknown {
   return encodeWebValue(value, options);
 }
 
+/** Decode a Web Codec envelope back into its runtime value. */
 export function webCodecDecode(value: unknown, options: TWebCodecOptions = {}): unknown {
   return decodeWebValue(value, options);
 }
