@@ -285,111 +285,48 @@ data: "updated"
 ## NPM package
 
 `typed-graph-protocol` is an ESM-only, zero-runtime-dependency, MIT TypeScript
-package built with vite-plus (`vp`). Public subpaths:
+package.
 
-- `.` re-exports the complete public API, including `parseDiscovery`,
-  `fetchDiscovery`, `query` and `queryToObject`.
-- `./discovery` exports only discovery/API tree types such as `TGPDiscovery`,
-  `TGPCodecName` and `TGPGetMode`, plus `TGP_PROTOCOL_VERSION`.
-- `./schema` exports `serializeApiTree(api)`.
-- `./client` exports `getDiscovery(baseUrl, options?)` (`TGPDiscoveryOptions`:
-  `init?`), `execQuery(baseUrl, path, args?, options?)`, `execMutation(...)`,
-  `execStream(...)`, `parseDiscovery(value)` and `fetchDiscovery(baseUrl, init?)`.
-  Execution options are `TGPExecOptions`: `codec?`, `getSupport?`, `temporal?`,
-  `maxDepth?`, `maxNodes?` and `init?`. Defaults are `codec: "json"`,
-  `getSupport: "emptyOnly"`, `Accept: application/json` for query/mutation and
-  `Accept: text/event-stream` for stream. It also exports the `query()` /
-  `queryToObject()` builder helpers, types `TQuery`, `TQueryOf`,
-  `TQueryRequest`, `TQueryDef`, `TVariables`, `TTypesBase`, the symbol
-  constants `PATH`, `ARGS`, `RESULT`, plus `TGPDiscoveryOptions`,
-  `TGPExecOptions`, `TransportError` and related types.
-- `./codec/web` exports `webCodecEncode`, `webCodecDecode`,
-  `TWebCodecOptions`, `CodecErreur` and related types. `"json"` is the default
-  plain-JSON codec; `"web"` is optional.
-- `./url` exports AQF/path helpers: `stringifyJsonURL`, `parseJsonURL`, endpoint
-  path/URL helpers and limits.
+Public exports:
 
-`getDiscovery` fetches fresh discovery on each call using `options.init`. The
-direct functions `execQuery`, `execMutation` and `execStream` never fetch
-discovery, never use discovery metadata to change codec or GET mode, and never
-refetch after an error.
+- `.` — complete public API.
+- `./discovery` — discovery and API-tree types plus `TGP_PROTOCOL_VERSION`.
+- `./client` — discovery, endpoint execution and the typed query builder.
+- `./codec/web` — Web Codec helpers and types.
+- `./url` — AQF and endpoint URL helpers.
+- `./schema` — `serializeApiTree(api)`.
 
-Both the discovery field and the client option are named `getSupport`.
-`execQuery` and `execStream` use the configured `getSupport` for read endpoints
-(default `"emptyOnly"`: zero-argument reads use `GET` with no query string, and
-non-empty arguments use `POST`; explicit `"never"` forces `POST`); `execMutation`
-always uses `POST`. Direct calls
-select the codec through `TGPExecOptions.codec` (`"json"` default or `"web"`;
-explicit `"json"` is equivalent to omitting it) and never derive it from
-discovery. The package client sends `Accept: application/json` by default for
-query and mutation calls; stream calls always send `Accept: text/event-stream`
-and expect SSE. Clients may always choose `POST` instead of `GET`.
-
-`query<Types>()` builds path/argument request descriptors without network or
-state. Property access appends path segments, calling records positional
-arguments, and `queryToObject(q)` returns `{ path, args }`. The builder maps
-each function's declared result type directly onto `TQuery` (for example
-`TQuery<string[]>`). Reading a symbol property from the builder proxy throws.
+Client execution options include `codec` (`"json"` default or `"web"`),
+`getSupport` (default `"emptyOnly"`), `temporal`, depth/node limits and `init`.
+`getDiscovery` fetches fresh discovery; `execQuery`, `execMutation` and
+`execStream` call known endpoints directly.
 
 ```ts
-import { query, queryToObject } from "typed-graph-protocol/client";
+import { execQuery, getDiscovery } from "typed-graph-protocol/client";
+import { webCodecEncode } from "typed-graph-protocol/codec/web";
+import { stringifyJsonURL } from "typed-graph-protocol/url";
 
-interface Graph {
-  todos: (limit?: number) => string[];
-}
+const baseUrl = "https://api.example.com/api";
+const discovery = await getDiscovery(baseUrl);
+const todos = await execQuery<Array<{ id: string; title: string }>>(
+  baseUrl,
+  ["Graph", "todos"],
+  [10],
+  { codec: "web", getSupport: "urlEncoded" },
+);
 
-const api = query<{ Graph: Graph }>();
-const request = queryToObject(api.Graph.todos(10));
-// request.path === ["Graph", "todos"]; request.args === [10]
-// api.Graph.todos(10) has phantom result type TQuery<string[]>
+const encoded = webCodecEncode([10]);
+const query = stringifyJsonURL(encoded);
 ```
 
 ### Serializing an API tree
 
-`serializeApiTree(api)` (exported from `typed-graph-protocol/schema`) converts an
-`ApiTree` into deterministic, self-contained TypeScript source with no imports.
-Every endpoint's function maps its arguments directly to its declared return or
-streamed item type, and every endpoint carries a JSDoc `@endpoint query`,
-`@endpoint mutation` or `@endpoint stream` tag so its kind is preserved.
-Nested namespaces become object-typed properties, entry namespaces become
-exported interfaces, and non-identifier property names are quoted. Entries are
-authoritative: type declarations in `api.types` whose name matches an entry are
-skipped. Comments are emitted as JSDoc with `*/` escaped; invalid identifiers
-for entries, type declarations, type parameters or function parameters throw a
-clear `Error` because quoting cannot help there. Empty trees serialize to an
-empty string.
+`serializeApiTree(api)` converts an `ApiTree` into deterministic, self-contained
+TypeScript source. Each endpoint keeps its kind through an `@endpoint` JSDoc tag
+and maps directly to its declared return or streamed item type.
 
 ```ts
-import type { ApiTree } from "typed-graph-protocol";
 import { serializeApiTree } from "typed-graph-protocol/schema";
-
-const api: ApiTree = {
-  entries: [
-    {
-      kind: "namespace",
-      name: "Graph",
-      children: [
-        {
-          kind: "endpoint",
-          type: "query",
-          name: "todos",
-          arguments: [
-            {
-              name: "limit",
-              type: { kind: "primitive", type: "number" },
-              optional: true,
-            },
-          ],
-          returns: {
-            kind: "array",
-            items: { kind: "primitive", type: "string" },
-          },
-        },
-      ],
-    },
-  ],
-  types: [],
-};
 
 const source = serializeApiTree(api);
 // export interface Graph {
@@ -398,71 +335,8 @@ const source = serializeApiTree(api);
 // }
 ```
 
-```ts
-import type { TGPDiscovery } from "typed-graph-protocol";
-import {
-  execMutation,
-  execQuery,
-  execStream,
-  getDiscovery,
-  parseDiscovery,
-} from "typed-graph-protocol/client";
-import {
-  webCodecDecode,
-  webCodecEncode,
-} from "typed-graph-protocol/codec/web";
-import { parseJsonURL, stringifyJsonURL } from "typed-graph-protocol/url";
-
-const baseUrl = "https://api.example.com/api";
-const init: RequestInit = { headers: { Authorization: "Bearer token" } };
-
-const discovery: TGPDiscovery = await getDiscovery(baseUrl, { init });
-const document = parseDiscovery({ protocolVersion: 1, api: discovery.api });
-if (document.codec === undefined) {
-  // Absent codec defaults to "json" plain-JSON mode.
-}
-if (document.getSupport === undefined) {
-  // Advertised discovery getSupport defaults to "emptyOnly".
-}
-
-const todos = await execQuery<Array<{ id: string; title: string }>>(
-  baseUrl,
-  ["Graph", "todos"],
-  [10],
-  { codec: "web", getSupport: "urlEncoded", init },
-);
-const renamed = await execMutation<{ ok: boolean }>(
-  baseUrl,
-  ["Graph", "rename"],
-  ["todo-1", "New title"],
-  { codec: "web", init },
-);
-const events = execStream<{ id: string }>(
-  baseUrl,
-  ["Graph", "events"],
-  [],
-  { codec: "web", getSupport: "urlEncoded", init },
-);
-// for await (const event of events) { ... }
-
-const wire = webCodecEncode(new Date("2024-01-01T00:00:00.000Z"));
-const restored = webCodecDecode(wire) as Date;
-const boundedWire = webCodecEncode(new Date("2024-01-01T00:00:00.000Z"), {
-  maxDepth: 64,
-});
-const boundedRestored = webCodecDecode(boundedWire, { maxDepth: 64 }) as Date;
-
-const encodedArgs = webCodecEncode([10]);
-const query = stringifyJsonURL(encodedArgs);
-if (query !== undefined) {
-  const decodedArgs = webCodecDecode(parseJsonURL(query));
-}
-```
-
-For local development run `pnpm install` once, then `pnpm check`, `pnpm test`
-and `pnpm pack`. Publishing uses `.github/workflows/publish.yml` for `v*` tags
-with npm OIDC trusted publishing (requires a configured trusted publisher; it
-has not yet been run from this repository).
+For local development, run `pnpm install` once, then `pnpm check`, `pnpm test`
+and `pnpm run pack`.
 
 ## Relationship to the reference implementation
 
