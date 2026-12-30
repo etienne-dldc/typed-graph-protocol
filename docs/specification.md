@@ -161,6 +161,12 @@ The `getSupport` field indicates the support for the [GET URL Encoding](./get-ur
 
 See [GET URL Encoding](./get-url-encoding.md) for more details.
 
+## Builtins
+
+Builtins are types defined outside the schema and are not listed in `ApiTree.types`. They are considered opaque and act as an escape hatch; their definitions are not discoverable.
+
+With the `"json"` codec, builtin values must be JSON-compatible to be transmitted. With the `"web"` codec, builtin values must be compatible with the types supported by Web Codec. The additional types supported by Web Codec, such as `URL`, `Date`, and `Temporal`, are declared as builtins.
+
 ## Endpoints types
 
 TGP supports 3 types of endpoints:
