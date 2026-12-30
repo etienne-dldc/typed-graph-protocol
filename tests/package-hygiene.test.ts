@@ -196,9 +196,9 @@ describe("package hygiene", () => {
     assertEquals(clientExecOptions.getMode, "urlEncoded");
     assertEquals(clientJsonExecOptions.codec, "json");
     assertEquals(clientJsonExecOptions.getMode, "never");
-    const rootMetaNode: RootTWebMetaNode = ["date"];
+    const rootMetaNode: RootTWebMetaNode = "date";
     const metaNode: TWebMetaNode = rootMetaNode;
-    const nestedNode: TWebMetaNode = ["date", { value: ["bigint"] }];
+    const nestedNode: TWebMetaNode = "bigint";
     const rootMetaValues: RootTWebMetaValues = { a: metaNode, b: nestedNode };
     const metaValues: TWebMetaValues = rootMetaValues;
     const rootEnvelope: RootTWebEnvelope = { json: null, meta: { v: 1, values: metaValues } };

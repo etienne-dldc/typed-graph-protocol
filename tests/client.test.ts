@@ -976,7 +976,7 @@ describe("direct streaming operations", () => {
   test("execStream rejects malformed event JSON and codec decode errors", async () => {
     const cases = [
       "event: message\ndata: not-json\n\n",
-      `event: message\ndata: ${JSON.stringify({ json: null, meta: { v: 1, values: ["bogus"] } })}\n\n`,
+      `event: message\ndata: ${JSON.stringify({ json: null, meta: { v: 1, values: "bogus" } })}\n\n`,
     ];
     for (const raw of cases) {
       await withMockFetch(

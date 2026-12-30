@@ -164,9 +164,9 @@ For arguments `["foo", 123]`:
    `(json:(foo,123))` → `GET /api/Graph.aQuery?(json:(foo,123))`.
 
 A `Date` argument with `"web"` encodes to
-`{"json":["2024-01-15T00:00:00.000Z"],"meta":{"values":{"0":["date"]},"v":1}}`,
+`{"json":["2024-01-15T00:00:00.000Z"],"meta":{"values":{"0":"date"},"v":1}}`,
 which becomes the AQF query
-`(json:(2024-01-15T00!:00!:00.000Z),meta:(values:(0:(date)),v:1))`. ISO colons
+`(json:(2024-01-15T00!:00!:00.000Z),meta:(values:(0:date),v:1))`. ISO colons
 and metadata colons are escaped as `!:`, and key `0` is a string key.
 
 ### 3.2 What the server does

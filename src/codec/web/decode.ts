@@ -61,12 +61,12 @@ function restoreData(
   };
 
   const validateMetaValues = (values: unknown): void => {
-    if (Array.isArray(values)) {
+    if (typeof values === "string") {
       validateMetaNode(values);
       return;
     }
     if (!isPlainObject(values)) {
-      return throwInvalidResult("meta.values must be an object or a metadata node");
+      return throwInvalidResult("meta.values must be an object or a tag string");
     }
     for (const [path, node] of Object.entries(values)) {
       parseMetaPath(path);
@@ -75,25 +75,8 @@ function restoreData(
   };
 
   const validateMetaNode = (value: unknown): void => {
-    if (!Array.isArray(value) || (value.length !== 1 && value.length !== 2)) {
-      return throwInvalidResult("metadata nodes must be [typeName] or [typeName, children]");
-    }
-    if (typeof value[0] !== "string") {
-      return throwInvalidResult("metadata node type names must be strings");
-    }
-    if (value.length === 2) {
-      const children = value[1];
-      if (!isPlainObject(children)) {
-        return throwInvalidResult("metadata node children must be an object");
-      }
-      validateMetaChildren(children);
-    }
-  };
-
-  const validateMetaChildren = (children: Record<string, unknown>): void => {
-    for (const [path, node] of Object.entries(children)) {
-      parseMetaPath(path);
-      validateMetaNode(node);
+    if (typeof value !== "string") {
+      return throwInvalidResult("metadata tags must be strings");
     }
   };
 
@@ -119,14 +102,10 @@ function restoreData(
     return copyJson(value);
   };
 
-  const restoreNode = (value: unknown, node: unknown): unknown => {
-    const [typeName, children] = node as TMetaAnnotation;
+  const restoreNode = (value: unknown, typeName: TMetaAnnotation): unknown => {
     const tag = findTag(typeName);
     if (!tag) return throwCustomTypeNotFound(typeName);
-    const payload =
-      children !== undefined
-        ? restoreWithTrie(value, buildTrie(children as Record<string, unknown>))
-        : copyJson(value);
+    const payload = copyJson(value);
     try {
       return tag.restore(payload, restoreCtx);
     } catch (error) {
@@ -175,12 +154,8 @@ function restoreData(
   const { json, values } = readResult();
   assertJsonValue(json);
   if (values === undefined) return copyJson(json);
-  if (Array.isArray(values)) {
-    return restoreNodeWithAnnotation(json, values as unknown as TMetaAnnotation);
+  if (typeof values === "string") {
+    return restoreNode(json, values as TMetaAnnotation);
   }
-  return restoreWithTrie(json, buildTrie(values as Record<string, unknown>));
-
-  function restoreNodeWithAnnotation(value: unknown, node: TMetaAnnotation): unknown {
-    return restoreNode(value, node);
-  }
+  return restoreWithTrie(json, buildTrie(values as Record<string, TMetaAnnotation>));
 }

@@ -1,11 +1,11 @@
 import { throwInvalidMetaPath } from "./errors.ts";
 import { setOwn } from "./helpers.ts";
-import type { TSanitizeNode } from "./types.ts";
+import type { TSanitizeNode, TWebMetaNode } from "./types.ts";
 
-export type TMetaAnnotation = readonly [string] | readonly [string, Record<string, unknown>];
+export type TMetaAnnotation = TWebMetaNode;
 
 export interface TTrieNode {
-  annotation?: unknown;
+  annotation?: TMetaAnnotation;
   children?: Map<string, TTrieNode>;
 }
 
@@ -38,21 +38,13 @@ export function parseMetaPath(path: string): string[] {
   return segments;
 }
 
-export function createMetaNode(
-  typeName: string,
-  children?: Record<string, unknown>,
-): TMetaAnnotation {
-  if (children) return [typeName, children];
-  return [typeName];
-}
-
 export function addAnnotations(
-  children: Record<string, unknown>,
+  children: Record<string, TWebMetaNode>,
   key: string,
   result: TSanitizeNode,
 ): boolean {
   if (result.type !== undefined) {
-    setOwn(children, escapeMetaKey(key), createMetaNode(result.type, result.children));
+    setOwn(children, escapeMetaKey(key), result.type);
     return true;
   }
   if (!result.children) return false;
@@ -65,12 +57,12 @@ export function addAnnotations(
   return added;
 }
 
-export function buildTrie(annotations: Record<string, unknown>): TTrieNode {
+export function buildTrie(annotations: Record<string, TWebMetaNode>): TTrieNode {
   const root: TTrieNode = {};
   for (const [path, node] of Object.entries(annotations)) {
     let current = root;
     for (const segment of parseMetaPath(path)) {
-      if (!current.children) current.children = new Map();
+      if (!current.children) current.children = new Map<string, TTrieNode>();
       let next = current.children.get(segment);
       if (!next) {
         next = {};
