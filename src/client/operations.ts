@@ -4,7 +4,7 @@ import { sendMutation, sendQuery, sendStream } from "./transport.ts";
 import type { TGPExecOptions } from "./types.ts";
 
 function resolveGetMode(options: TGPExecOptions): TGPGetMode {
-  return options.getMode ?? "never";
+  return options.getMode ?? "emptyOnly";
 }
 
 export async function execQuery<T = unknown>(

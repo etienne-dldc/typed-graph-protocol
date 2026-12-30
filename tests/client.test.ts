@@ -200,18 +200,20 @@ describe("client discovery function", () => {
 });
 
 describe("direct query and mutation operations", () => {
-  test("default options use plain JSON POST with getMode never and zero discovery requests", async () => {
+  test("default options use plain JSON with getMode emptyOnly, zero-arg GETs and zero discovery requests", async () => {
     const args = ["Ada", 10];
     await withMockFetch(
       (input, init) => {
         const req = record(input, init);
         if (isDiscoveryUrl(req.url)) throw new Error("unexpected discovery request");
         if (req.url === `${BASE}/Graph.hello`) {
+          if (req.method === "GET") return jsonResponse({ greeting: "Hi empty" });
           assertEquals(req.method, "POST");
           assertEquals(JSON.parse(req.body!), args);
           return jsonResponse({ greeting: "Hi Ada" });
         }
         if (req.url === `${BASE}/Graph.setName`) {
+          assertEquals(req.method, "POST");
           assertEquals(JSON.parse(req.body!), args);
           return jsonResponse(true);
         }
@@ -221,18 +223,24 @@ describe("direct query and mutation operations", () => {
         const queryPromise = execQuery(BASE, ["Graph", "hello"], args);
         assertEquals(typeof queryPromise.then, "function");
         assertEquals(await queryPromise, { greeting: "Hi Ada" });
+        assertEquals(await execQuery(BASE, ["Graph", "hello"], []), { greeting: "Hi empty" });
         assertEquals(await execMutation(BASE, ["Graph", "setName"], args), true);
-        assertEquals(calls.length, 2);
+        assertEquals(calls.length, 3);
         assertNoDiscoveryCalls(calls);
         assertEquals(calls[0].method, "POST");
         assertEquals(calls[0].url, `${BASE}/Graph.hello`);
         assertEquals(new URL(calls[0].url).search, "");
         assertEquals(calls[0].body, JSON.stringify(args));
         assertEquals(calls[0].headers.get("content-type"), "application/json");
-        assertEquals(calls[1].method, "POST");
-        assertEquals(calls[1].url, `${BASE}/Graph.setName`);
-        assertEquals(calls[1].body, JSON.stringify(args));
+        assertEquals(calls[1].method, "GET");
+        assertEquals(calls[1].url, `${BASE}/Graph.hello`);
+        assertEquals(new URL(calls[1].url).search, "");
+        assertEquals(calls[1].body, undefined);
         assertEquals(calls[1].headers.get("content-type"), "application/json");
+        assertEquals(calls[2].method, "POST");
+        assertEquals(calls[2].url, `${BASE}/Graph.setName`);
+        assertEquals(calls[2].body, JSON.stringify(args));
+        assertEquals(calls[2].headers.get("content-type"), "application/json");
       },
     );
   });
@@ -543,6 +551,14 @@ describe("direct query and mutation operations", () => {
         assertEquals(calls[3].method, "POST");
         assertEquals(calls[3].url, `${BASE}/Graph.hello`);
         assertEquals(calls[3].body, JSON.stringify(args));
+
+        assertEquals(await execQuery(BASE, ["Graph", "hello"], [], { getMode: "never" }), {
+          ok: true,
+        });
+        assertEquals(calls.length, 5);
+        assertEquals(calls[4].method, "POST");
+        assertEquals(calls[4].url, `${BASE}/Graph.hello`);
+        assertEquals(calls[4].body, "[]");
         assertNoDiscoveryCalls(calls);
       },
     );
@@ -1196,6 +1212,52 @@ describe("direct streaming operations", () => {
         assertEquals(call.method, "POST");
         assertEquals(call.url, `${BASE}/Graph.ticks`);
         assertEquals(call.body, JSON.stringify(encodedArgs));
+        assertEquals(call.headers.get("content-type"), "application/json");
+        assertEquals(call.headers.get("accept"), "text/event-stream");
+        assertEquals(calls.length, 3);
+        assertNoDiscoveryCalls(calls);
+      },
+    );
+  });
+
+  test("execStream default getMode emptyOnly GETs zero-arg reads, POSTs non-empty args and honors explicit never", async () => {
+    const args = ["Ada", 10];
+    const raw = `event: message\ndata: "ok"\n\n`;
+    await withMockFetch(
+      (input, init) => {
+        const req = record(input, init);
+        if (isDiscoveryUrl(req.url)) throw new Error("unexpected discovery request");
+        return sseResponse(raw);
+      },
+      async (calls) => {
+        assertEquals(await collectStream<string>(execStream(BASE, ["Graph", "ticks"], [])), ["ok"]);
+        let call = calls[0];
+        assertEquals(call.method, "GET");
+        assertEquals(call.url, `${BASE}/Graph.ticks`);
+        assertEquals(new URL(call.url).search, "");
+        assertEquals(call.body, undefined);
+        assertEquals(call.headers.get("accept"), "text/event-stream");
+
+        assertEquals(await collectStream<string>(execStream(BASE, ["Graph", "ticks"], args)), [
+          "ok",
+        ]);
+        call = calls[1];
+        assertEquals(call.method, "POST");
+        assertEquals(call.url, `${BASE}/Graph.ticks`);
+        assertEquals(call.body, JSON.stringify(args));
+        assertEquals(call.headers.get("content-type"), "application/json");
+        assertEquals(call.headers.get("accept"), "text/event-stream");
+
+        assertEquals(
+          await collectStream<string>(
+            execStream(BASE, ["Graph", "ticks"], [], { getMode: "never" }),
+          ),
+          ["ok"],
+        );
+        call = calls[2];
+        assertEquals(call.method, "POST");
+        assertEquals(call.url, `${BASE}/Graph.ticks`);
+        assertEquals(call.body, "[]");
         assertEquals(call.headers.get("content-type"), "application/json");
         assertEquals(call.headers.get("accept"), "text/event-stream");
         assertEquals(calls.length, 3);

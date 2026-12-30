@@ -19,8 +19,8 @@ TGP v1 has a compact core and two optional companions:
   Mutations remain `POST`-only.
 
 **Status:** protocol version 1, early draft. The normative specifications are
-[core](docs/specification.md), [codec](docs/codecs.md) and
-[URL encoding](docs/url-encoding.md). Requirements use RFC-style `MUST`,
+[core](docs/specification.md), [codec](docs/web-codecs.md) and
+[URL encoding](docs/get-url-encoding.md). Requirements use RFC-style `MUST`,
 `SHOULD` and `MAY`; anywhere the docs label something as reference behavior, it
 describes the current reference implementation rather than a protocol
 guarantee.
@@ -71,7 +71,7 @@ TGP consists of a few simple pieces:
   `GET`; mutations never leave `POST`.
 
 Discovery is optional for calls. If a client already knows the endpoint path,
-call form, codec (`"json"` default or `"web"`) and GET mode (default `"never"`),
+call form, codec (`"json"` default or `"web"`) and GET mode (default `"emptyOnly"`),
 it can call directly. The package client keeps these responsibilities separate:
 `getDiscovery` fetches fresh discovery on every call, while `execQuery`,
 `execMutation` and `execStream` use only the options passed to them and never
@@ -118,13 +118,15 @@ fields are optional:
 
 - Missing `codec` means the default `"json"` plain-JSON behavior. Explicit
   `"codec": "json"` is valid and equivalent to omitting it.
-- Missing `getSupport` means `"never"`. Explicit `"getSupport": "never"` is also
-  valid.
+- Missing `getSupport` means `"emptyOnly"`. Explicit `"getSupport": "never"` is
+  also valid and makes reads `POST`-only.
 
-Calling `Graph.todos` with no arguments sends `POST /api/Graph.todos` with body
-`[]` under `"json"`, or `{"json":[]}` under `"web"`. If `getSupport` is
-`"emptyOnly"` or `"urlEncoded"`, a zero-argument read endpoint (`query` or
-`stream`) may instead use `GET /api/Graph.todos` with no query string. For `[10]`:
+With `getSupport` omitted (default `"emptyOnly"`) or set to `"urlEncoded"`, a
+zero-argument read endpoint (`query` or `stream`) uses `GET <endpointUrl>` with
+no query string. With explicit `"getSupport": "never"`, or with non-empty
+arguments under `"emptyOnly"`, calls use `POST`: body `[]` or the positional
+argument array under `"json"`, or the corresponding `"web"` envelope (for
+example `{"json":[]}` or `{"json":[10]}`). For `[10]`:
 
 - `"json"` POST body: `[10]`
 - `"web"` POST body: `{"json":[10]}`
@@ -134,13 +136,15 @@ With `getSupport: "emptyOnly"`, non-empty arguments still use `POST`. The same
 GET rules apply to `stream` read endpoints. Query and mutation requests must
 accept JSON, and the package client sends `Accept: application/json` by default;
 stream `GET` and `POST` requests require `Accept: text/event-stream` and return
-SSE. See [URL encoding §2](docs/url-encoding.md#2-discovery-field-getsupport)
-and [§3](docs/url-encoding.md#3-how-get-requests-work).
+SSE. See [URL encoding §2](docs/get-url-encoding.md#2-discovery-field-getsupport)
+and [§3](docs/get-url-encoding.md#3-how-get-requests-work).
 
-## Plain HTTP example (base `"json"`, POST-only)
+## Plain HTTP example (base `"json"`, default getSupport `"emptyOnly"`)
 
 A core-only server omits `codec` (default `"json"`) and `getSupport` (default
-`"never"`, so reads are `POST`-only).
+`"emptyOnly"`). `POST` remains accepted for every endpoint, and the raw
+exchanges below use `POST` for all endpoints, including the zero-argument
+`stream` read (which can also use `GET` under the default).
 
 The API below is shown as self-contained TypeScript. JSDoc `@endpoint` tags
 declare each endpoint kind; the return type is `Promise<T>` for `query` and
@@ -273,11 +277,11 @@ data: "updated"
   work, endpoint types and transport, SSE, errors and limits, builtins and
   conformance. The normative TypeScript shapes live in
   [`src/discovery.ts`](src/discovery.ts).
-- [Codec specification](docs/codecs.md): the closed `"json"` (default plain
+- [Codec specification](docs/web-codecs.md): the closed `"json"` (default plain
   JSON) and `"web"` codec names, the web envelope and its seven tags, error
   handling and conformance. The public codec types live in the linked source
   files.
-- [URL encoding specification](docs/url-encoding.md): `getSupport` discovery
+- [URL encoding specification](docs/get-url-encoding.md): `getSupport` discovery
   modes for read endpoints, AQF query syntax, client self-check and `POST`
   fallback, and server limits.
 
@@ -296,7 +300,7 @@ package built with vite-plus (`vp`). Public subpaths:
   `execStream(...)`, `parseDiscovery(value)` and `fetchDiscovery(baseUrl, init?)`.
   Execution options are `TGPExecOptions`: `codec?`, `getMode?`, `temporal?`,
   `maxDepth?`, `maxNodes?` and `init?`. Defaults are `codec: "json"`,
-  `getMode: "never"`, `Accept: application/json` for query/mutation and
+  `getMode: "emptyOnly"`, `Accept: application/json` for query/mutation and
   `Accept: text/event-stream` for stream. It also exports the `query()` /
   `queryToObject()` builder helpers, types `TQuery`, `TQueryOf`,
   `TQueryRequest`, `TQueryDef`, `TVariables`, `TTypesBase`, the symbol
@@ -315,7 +319,9 @@ refetch after an error.
 
 The discovery field is named `getSupport`; the client option is named `getMode`.
 `execQuery` and `execStream` use the configured `getMode` for read endpoints
-(default `"never"`, `POST`-only); `execMutation` always uses `POST`. Direct calls
+(default `"emptyOnly"`: zero-argument reads use `GET` with no query string, and
+non-empty arguments use `POST`; explicit `"never"` forces `POST`); `execMutation`
+always uses `POST`. Direct calls
 select the codec through `TGPExecOptions.codec` (`"json"` default or `"web"`;
 explicit `"json"` is equivalent to omitting it) and never derive it from
 discovery. The package client sends `Accept: application/json` by default for
@@ -419,7 +425,7 @@ if (document.codec === undefined) {
   // Absent codec defaults to "json" plain-JSON mode.
 }
 if (document.getSupport === undefined) {
-  // Advertised discovery getSupport defaults to "never".
+  // Advertised discovery getSupport defaults to "emptyOnly".
 }
 
 const todos = await execQuery<Array<{ id: string; title: string }>>(
@@ -470,7 +476,7 @@ reference transport does not advertise. Schema parsing, resolver/context APIs,
 validation-library integration and package exports remain outside these specs.
 
 Reference details live in the [core appendix](docs/specification.md#appendix-a-reference-implementation-note),
-[codec appendix](docs/codecs.md#appendix-a-codec-reference-implementation-note)
-and [URL encoding appendix](docs/url-encoding.md#appendix-a-url-encoding-reference-implementation-note).
+[codec appendix](docs/web-codecs.md#appendix-a-codec-reference-implementation-note)
+and [URL encoding appendix](docs/get-url-encoding.md#appendix-a-url-encoding-reference-implementation-note).
 Non-standard reference codec/type APIs are not TGP v1 protocol extensions and
 are not advertised through standard discovery.

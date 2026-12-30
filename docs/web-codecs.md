@@ -25,7 +25,7 @@ values:
   — the metadata says index `0` is a `Date`, so the decoder restores it.
 
 **Core:** [docs/specification.md](specification.md). **Companion:**
-[docs/url-encoding.md](url-encoding.md) covers the optional `getSupport` field
+[docs/get-url-encoding.md](get-url-encoding.md) covers the optional `getSupport` field
 and AQF GET encoding.
 
 Schema parsers, validation engines, resolvers and HTTP frameworks are outside
@@ -47,7 +47,7 @@ The core defines discovery `{ protocolVersion: 1, api }` and plain JSON over
 and error payloads use ordinary JSON with no envelope transform. `"web"` is the
 optional strict envelope codec; when active, it applies to endpoint argument
 arrays, results, stream items and codec-aware error payloads. Discovery is always
-plain JSON. The [URL encoding specification](url-encoding.md) may also add
+plain JSON. The [URL encoding specification](get-url-encoding.md) may also add
 `getSupport`, so a combined discovery document may look like
 `{ protocolVersion, getSupport, codec, api }`.
 
@@ -141,9 +141,10 @@ The rules are:
    `Unsupported codec "<name>" (expected "json" or "web")`.
 4. Validation order is `protocolVersion`, then `codec` when present, then
    `getSupport` when present
-   ([URL encoding §2](url-encoding.md#2-discovery-field-getsupport)), then
-   `api`. A present `getSupport` must be `"never"`, `"emptyOnly"` or
-   `"urlEncoded"`, otherwise it is rejected with
+   ([URL encoding §2](get-url-encoding.md#2-discovery-field-getsupport)), then
+   `api`. Absent `getSupport` selects the default `"emptyOnly"`. A present
+   `getSupport` must be `"never"`, `"emptyOnly"` or `"urlEncoded"`, otherwise it
+   is rejected with
    `Invalid TGP discovery document: getSupport must be "never", "emptyOnly" or "urlEncoded"`.
 
 The package client supports both `"json"` (the default) and optional `"web"`.
@@ -553,10 +554,11 @@ also satisfy core server/client conformance
 
 - **MUST** use only the closed v1 codec names `"json"` and `"web"`. Codec
   discovery contains `protocolVersion`, `api`, and optional `codec` and
-  `getSupport`. Default `"json"` plain JSON may be advertised explicitly or by
-  omitting `codec` (equivalent). `"web"` is optional but **MUST** be advertised
-  when configured or used, and must apply consistently to arguments, results,
-  stream items and codec-aware errors.
+  `getSupport`; omitted `getSupport` means default `"emptyOnly"`, and a server
+  wanting POST-only **MUST** advertise explicit `"never"`. Default `"json"` plain
+  JSON may be advertised explicitly or by omitting `codec` (equivalent). `"web"`
+  is optional but **MUST** be advertised when configured or used, and must apply
+  consistently to arguments, results, stream items and codec-aware errors.
 - **MUST** reject other configured or advertised names with
   `Unsupported codec "<name>" (expected "json" or "web")` (non-string or empty
   discovery values use §2.2).
@@ -577,8 +579,8 @@ also satisfy core server/client conformance
   `protocolVersion`, then optional `codec` (absent preserved and treated as
   `"json"`; valid values `"json"`/`"web"`; non-string or empty uses the §2.2
   message; another string uses `Unsupported codec "<name>" (expected "json" or
-  "web")`), then optional `getSupport`, then `api`. It need not validate `api`
-  nodes or schema details.
+  "web")`), then optional `getSupport` (absent means `"emptyOnly"`), then `api`.
+  It need not validate `api` nodes or schema details.
 - **MUST** support `"json"` default plain-JSON behavior and optional `"web"`
   through passed `TGPExecOptions.codec`: omitted means `"json"`, explicit
   `"json"` is plain JSON, and `"web"` uses the strict envelope. This applies to
@@ -635,4 +637,4 @@ change. TGP v1 standardizes the closed names `"json"` (default plain JSON) and
 `"web"` (optional strict envelope).
 
 Core/AQF reference notes are in [core Appendix A](specification.md#appendix-a-reference-implementation-note)
-and [URL encoding Appendix A](url-encoding.md#appendix-a-url-encoding-reference-implementation-note).
+and [URL encoding Appendix A](get-url-encoding.md#appendix-a-url-encoding-reference-implementation-note).
