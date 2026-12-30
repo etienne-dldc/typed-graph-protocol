@@ -1,4 +1,4 @@
-// Adapted from @dldc/ts-api transports/core/client.ts (MIT).
+// Adapted from reference HTTP client behavior (MIT).
 
 import type { TCodec } from "../codec/web/index.ts";
 import { checkResponse } from "./transport-errors.ts";

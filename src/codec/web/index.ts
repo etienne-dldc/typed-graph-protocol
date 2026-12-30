@@ -1,6 +1,7 @@
-// Strict web codec envelope/metadata engine adapted from @dldc/zenjson and
-// @dldc/ts-api (MIT, Copyright (c) 2023 Etienne Dldc), reduced to the seven
-// TGP v1 fixed tags with no runtime dependencies. See THIRD_PARTY_NOTICES.md.
+// Strict web codec envelope/metadata engine adapted from @dldc/zenjson and a
+// reference implementation (MIT, Copyright (c) 2023 Etienne Dldc), reduced to
+// the seven TGP v1 fixed tags with no runtime dependencies.
+// See THIRD_PARTY_NOTICES.md.
 
 import {
   CodecErreur,

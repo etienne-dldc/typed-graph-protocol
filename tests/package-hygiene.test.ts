@@ -12,6 +12,12 @@ import type {
   TGPDiscoveryOptions as RootTGPDiscoveryOptions,
   TGPExecOptions as RootTGPExecOptions,
   TGPGetMode,
+  TQuery as RootTQuery,
+  TQueryDef as RootTQueryDef,
+  TQueryOf as RootTQueryOf,
+  TQueryRequest as RootTQueryRequest,
+  TTypesBase as RootTTypesBase,
+  TVariables as RootTVariables,
   TWebEnvelope as RootTWebEnvelope,
   TWebMetaNode as RootTWebMetaNode,
   TWebMetaValues as RootTWebMetaValues,
@@ -32,15 +38,26 @@ import type {
 } from "typed-graph-protocol/discovery";
 import * as clientSubpath from "typed-graph-protocol/client";
 import {
+  ARGS,
+  PATH,
+  RESULT,
   execMutation,
   execQuery,
   execStream,
   fetchDiscovery,
   getDiscovery,
   parseDiscovery,
+  query,
+  queryToObject,
   TransportError,
   type TGPDiscoveryOptions,
   type TGPExecOptions,
+  type TQuery,
+  type TQueryDef,
+  type TQueryOf,
+  type TQueryRequest,
+  type TTypesBase,
+  type TVariables,
 } from "typed-graph-protocol/client";
 import {
   DEFAULT_MAX_URL_LENGTH,
@@ -97,6 +114,7 @@ describe("package hygiene", () => {
       "./url": ["./dist/url.d.mts", "./dist/url.mjs"],
     };
     assertEquals("./codec/json" in pkg.exports, false);
+    assertEquals("./schema" in pkg.exports, false);
     for (const [subpath, [types, defaultPath]] of Object.entries(expected)) {
       const entry = pkg.exports[subpath as keyof typeof pkg.exports];
       assertEquals(entry.types, types);
@@ -126,14 +144,27 @@ describe("package hygiene", () => {
     assertEquals(root.execQuery, execQuery);
     assertEquals(root.execMutation, execMutation);
     assertEquals(root.execStream, execStream);
+    assertEquals(typeof root.serializeApiTree, "function");
+    assertEquals(root.query, query);
+    assertEquals(root.queryToObject, queryToObject);
+    assertEquals(root.PATH, PATH);
+    assertEquals(root.ARGS, ARGS);
+    assertEquals(root.RESULT, RESULT);
     assertEquals(clientSubpath.parseDiscovery, parseDiscovery);
     assertEquals(clientSubpath.fetchDiscovery, fetchDiscovery);
     assertEquals(clientSubpath.getDiscovery, getDiscovery);
     assertEquals(clientSubpath.execQuery, execQuery);
     assertEquals(clientSubpath.execMutation, execMutation);
     assertEquals(clientSubpath.execStream, execStream);
+    assertEquals(clientSubpath.query, query);
+    assertEquals(clientSubpath.queryToObject, queryToObject);
+    assertEquals(clientSubpath.PATH, PATH);
+    assertEquals(clientSubpath.ARGS, ARGS);
+    assertEquals(clientSubpath.RESULT, RESULT);
     assertEquals((discoverySubpath as Record<string, unknown>).parseDiscovery, undefined);
     assertEquals((discoverySubpath as Record<string, unknown>).fetchDiscovery, undefined);
+    assertEquals((discoverySubpath as Record<string, unknown>).serializeApiTree, undefined);
+    assertEquals((clientSubpath as Record<string, unknown>).serializeApiTree, undefined);
     for (const removed of ["createTGPClient", "TGPClient", "TGPClientOptions"]) {
       assertEquals(
         (root as Record<string, unknown>)[removed],
@@ -235,6 +266,31 @@ describe("package hygiene", () => {
     const webCodecFromDiscovery: DiscoveryCodecName = webCodecFromRoot;
     assertEquals(jsonCodecFromDiscovery, "json");
     assertEquals(webCodecFromDiscovery, "web");
+
+    interface QuerySchema {
+      Graph: {
+        todos: (limit?: number) => string[];
+      };
+    }
+    const typesBase: TTypesBase = {};
+    const rootTypesBase: RootTTypesBase = typesBase;
+    const queryBuilder: TQueryOf<QuerySchema> = query<QuerySchema>();
+    const rootQueryBuilder: RootTQueryOf<QuerySchema> = query<QuerySchema>();
+    const queryObject: TQuery<string[]> = queryBuilder.Graph.todos(10);
+    const rootQueryObject: RootTQuery<string[]> = rootQueryBuilder.Graph.todos(10);
+    const queryDef: TQueryDef = queryObject[PATH];
+    const rootQueryDef: RootTQueryDef = queryDef;
+    const variables: TVariables = queryObject[ARGS];
+    const rootVariables: RootTVariables = variables;
+    const request: TQueryRequest = queryToObject(queryObject);
+    const rootRequest: RootTQueryRequest = queryToObject(rootQueryObject);
+    assertEquals(rootTypesBase, {});
+    assertEquals(rootQueryDef, ["Graph", "todos"]);
+    assertEquals(rootVariables, [10]);
+    assertEquals(queryDef, ["Graph", "todos"]);
+    assertEquals(variables, [10]);
+    assertEquals(request, { path: ["Graph", "todos"], args: [10] });
+    assertEquals(rootRequest, request);
 
     const legacyStandardNames = [
       "createStandardClient",
@@ -340,6 +396,8 @@ describe("package hygiene", () => {
       "src/client/codec.ts",
       "src/client/operations.ts",
       "src/client/transport.ts",
+      "src/client/query.ts",
+      "src/schema.ts",
       "src/url/index.ts",
       "src/url/parse.ts",
       "src/url/stringify.ts",
@@ -366,11 +424,26 @@ describe("package hygiene", () => {
       "execQuery",
       "execMutation",
       "execStream",
+      "query",
+      "queryToObject",
+      "PATH",
+      "ARGS",
+      "RESULT",
+      "TQuery",
+      "TQueryOf",
+      "TQueryRequest",
+      "TQueryDef",
+      "TVariables",
+      "TTypesBase",
       "TGPDiscoveryOptions",
       "TGPExecOptions",
     ]) {
       assertStringIncludes(clientSource, exported);
     }
+    const rootSource = readFileSync(resolve("src/index.ts"), "utf8");
+    assertStringIncludes(rootSource, "serializeApiTree");
+    const discoverySource = readFileSync(resolve("src/discovery.ts"), "utf8");
+    assertEquals(discoverySource.includes("serializeApiTree"), false);
     for (const file of collectTsFiles(resolve("src/client"))) {
       const source = readFileSync(file, "utf8");
       assertEquals(
@@ -448,6 +521,8 @@ describe("package hygiene", () => {
     assertStringIncludes(notices, "Copyright (c) 2020 David MacCormack");
     assertStringIncludes(notices, "ZenJSON");
     assertStringIncludes(notices, "Copyright (c) 2023 Etienne Dldc");
+    assertStringIncludes(notices, "Copyright (c) 2026 Etienne Dldc");
+    assertStringIncludes(notices, "src/client/query.ts");
     assertStringIncludes(notices, "MIT License");
 
     const urlParseSource = readFileSync(resolve("src/url/parse.ts"), "utf8");

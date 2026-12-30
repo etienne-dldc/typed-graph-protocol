@@ -22,7 +22,7 @@ TGP v1 has a compact core and two optional companions:
 [core](docs/specification.md), [codec](docs/codecs.md) and
 [URL encoding](docs/url-encoding.md). Requirements use RFC-style `MUST`,
 `SHOULD` and `MAY`; anywhere the docs label something as reference behavior, it
-describes the current `@dldc/ts-api` implementation rather than a protocol
+describes the current reference implementation rather than a protocol
 guarantee.
 
 ## Why TGP looks this way
@@ -142,25 +142,23 @@ and [§3](docs/url-encoding.md#3-how-get-requests-work).
 A core-only server omits `codec` (default `"json"`) and `getSupport` (default
 `"never"`, so reads are `POST`-only).
 
-The API below uses the reference `@dldc/ts-api` standard preset marker types;
-TGP itself does not require TypeScript or prescribe a schema authoring language.
-`QueryResult` marks a `query`, `MutationResult` marks a `mutation`, and
-`StreamResult` marks a `stream`. This schema produces the discovery `ApiTree`
-shown in the raw HTTP exchanges below: `todos(limit?: number)` is a `query`
-returning `string[]`, `rename(id: string, title: string)` is a `mutation`
-returning `boolean`, and `events()` is a `stream` of `string` items.
+The API below is shown as self-contained TypeScript. JSDoc `@endpoint` tags
+declare each endpoint kind; the return type is `Promise<T>` for `query` and
+`mutation`, and `AsyncIterable<T>` for `stream`. TGP itself does not require
+TypeScript or prescribe a schema authoring language. This schema produces the
+discovery `ApiTree` shown in the raw HTTP exchanges below:
+`todos(limit?: number)` is a `query` returning `string[]`,
+`rename(id: string, title: string)` is a `mutation` returning `boolean`, and
+`events()` is a `stream` of `string` items.
 
 ```ts
-import type {
-  MutationResult,
-  QueryResult,
-  StreamResult,
-} from "@dldc/ts-api/transports/web/types";
-
 export interface Graph {
-  todos: (limit?: number) => QueryResult<string[]>;
-  rename: (id: string, title: string) => MutationResult<boolean>;
-  events: () => StreamResult<string>;
+  /** @endpoint query */
+  todos: (limit?: number) => Promise<string[]>;
+  /** @endpoint mutation */
+  rename: (id: string, title: string) => Promise<boolean>;
+  /** @endpoint stream */
+  events: () => AsyncIterable<string>;
 }
 ```
 
@@ -288,8 +286,9 @@ data: "updated"
 `typed-graph-protocol` is an ESM-only, zero-runtime-dependency, MIT TypeScript
 package built with vite-plus (`vp`). Public subpaths:
 
-- `.` re-exports the complete public API, including `parseDiscovery` and
-  `fetchDiscovery`.
+- `.` re-exports the complete public API, including `parseDiscovery`,
+  `fetchDiscovery`, `query`, `queryToObject` and the root-only
+  `serializeApiTree(api)`.
 - `./discovery` exports only discovery/API tree types such as `TGPDiscovery`,
   `TGPCodecName` and `TGPGetMode`, plus `TGP_PROTOCOL_VERSION`.
 - `./client` exports `getDiscovery(baseUrl, options?)` (`TGPDiscoveryOptions`:
@@ -298,7 +297,10 @@ package built with vite-plus (`vp`). Public subpaths:
   Execution options are `TGPExecOptions`: `codec?`, `getMode?`, `temporal?`,
   `maxDepth?`, `maxNodes?` and `init?`. Defaults are `codec: "json"`,
   `getMode: "never"`, `Accept: application/json` for query/mutation and
-  `Accept: text/event-stream` for stream. It also exports `TGPDiscoveryOptions`,
+  `Accept: text/event-stream` for stream. It also exports the `query()` /
+  `queryToObject()` builder helpers, types `TQuery`, `TQueryOf`,
+  `TQueryRequest`, `TQueryDef`, `TVariables`, `TTypesBase`, the symbol
+  constants `PATH`, `ARGS`, `RESULT`, plus `TGPDiscoveryOptions`,
   `TGPExecOptions`, `TransportError` and related types.
 - `./codec/web` exports `webCodecEncode`, `webCodecDecode`,
   `TWebCodecOptions`, `CodecErreur` and related types. `"json"` is the default
@@ -319,6 +321,79 @@ explicit `"json"` is equivalent to omitting it) and never derive it from
 discovery. The package client sends `Accept: application/json` by default for
 query and mutation calls; stream calls always send `Accept: text/event-stream`
 and expect SSE. Clients may always choose `POST` instead of `GET`.
+
+`query<Types>()` builds path/argument request descriptors without network or
+state. Property access appends path segments, calling records positional
+arguments, and `queryToObject(q)` returns `{ path, args }`. The builder maps
+each function's declared result type directly onto `TQuery` (for example
+`TQuery<string[]>`, not `TQuery<Promise<string[]>>`). Reading a symbol property
+from the builder proxy throws.
+
+```ts
+import { query, queryToObject } from "typed-graph-protocol/client";
+
+interface Graph {
+  todos: (limit?: number) => string[];
+}
+
+const api = query<{ Graph: Graph }>();
+const request = queryToObject(api.Graph.todos(10));
+// request.path === ["Graph", "todos"]; request.args === [10]
+// api.Graph.todos(10) has phantom result type TQuery<string[]>
+```
+
+### Serializing an API tree
+
+`serializeApiTree(api)` (exported only from the package root) converts an
+`ApiTree` into deterministic, self-contained TypeScript source with no imports.
+Query and mutation endpoints return `Promise<T>`, stream endpoints return
+`AsyncIterable<T>`, and every endpoint carries a JSDoc `@endpoint query`,
+`@endpoint mutation` or `@endpoint stream` tag so its kind is preserved.
+Nested namespaces become object-typed properties, entry namespaces become
+exported interfaces, and non-identifier property names are quoted. Entries are
+authoritative: type declarations in `api.types` whose name matches an entry are
+skipped. Comments are emitted as JSDoc with `*/` escaped; invalid identifiers
+for entries, type declarations, type parameters or function parameters throw a
+clear `Error` because quoting cannot help there. Empty trees serialize to an
+empty string.
+
+```ts
+import { serializeApiTree, type ApiTree } from "typed-graph-protocol";
+
+const api: ApiTree = {
+  entries: [
+    {
+      kind: "namespace",
+      name: "Graph",
+      children: [
+        {
+          kind: "endpoint",
+          type: "query",
+          name: "todos",
+          arguments: [
+            {
+              name: "limit",
+              type: { kind: "primitive", type: "number" },
+              optional: true,
+            },
+          ],
+          returns: {
+            kind: "array",
+            items: { kind: "primitive", type: "string" },
+          },
+        },
+      ],
+    },
+  ],
+  types: [],
+};
+
+const source = serializeApiTree(api);
+// export interface Graph {
+//   /** @endpoint query */
+//   todos: (limit?: number) => Promise<string[]>;
+// }
+```
 
 ```ts
 import type { TGPDiscovery } from "typed-graph-protocol";
@@ -386,17 +461,16 @@ and `pnpm pack`. Publishing uses `.github/workflows/publish.yml` for `v*` tags
 with npm OIDC trusted publishing (requires a configured trusted publisher; it
 has not yet been run from this repository).
 
-## Relationship to ts-api
+## Relationship to the reference implementation
 
-The reference implementation is the **standard preset** of
-[`@dldc/ts-api`](https://github.com/dldc-packages/ts-api). It covers web
-transport, the strict `"web"` codec, validation-only builtins and AQF/URL
-behavior. `getSupport` and its modes are TGP v1 additions that the standard
-`ts-api` preset does not advertise. Schema parsing, resolver/context APIs,
-validation-library integration and package exports are outside these specs.
+The protocol is shaped by a reference implementation of a typed HTTP API stack.
+It covers web transport, the strict `"web"` codec, validation-only builtins and
+AQF/URL behavior. `getSupport` and its modes are TGP v1 additions that the base
+reference transport does not advertise. Schema parsing, resolver/context APIs,
+validation-library integration and package exports remain outside these specs.
 
 Reference details live in the [core appendix](docs/specification.md#appendix-a-reference-implementation-note),
 [codec appendix](docs/codecs.md#appendix-a-codec-reference-implementation-note)
 and [URL encoding appendix](docs/url-encoding.md#appendix-a-url-encoding-reference-implementation-note).
-Non-standard `ts-api` custom codec/type APIs are not TGP v1 protocol extensions
-and are not advertised through standard discovery.
+Non-standard reference codec/type APIs are not TGP v1 protocol extensions and
+are not advertised through standard discovery.
