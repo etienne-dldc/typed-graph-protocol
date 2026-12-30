@@ -38,7 +38,7 @@ Values outside this set are rejected rather than serialized lossily.
 
 ## Strict values
 
-With `"web"` active, values outside the supported set are rejected instead of being coerced or dropped. This includes functions, symbols, `Map`, `Set`, `Error`, class instances, sparse array holes, and cyclic values. On decode, the `json` tree must be strictly JSON-safe.
+With `"web"` active, values outside the supported set are rejected instead of being coerced or dropped. This includes functions, symbols, `Map`, `Set`, `Error`, class instances, objects with symbol-keyed or non-enumerable properties, sparse array holes, and cyclic values. On decode, the `json` tree must be strictly JSON-safe and follow the same object-property rules.
 
 ## Where the codec applies
 

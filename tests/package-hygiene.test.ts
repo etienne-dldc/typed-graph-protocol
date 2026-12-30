@@ -523,6 +523,12 @@ describe("package hygiene", () => {
 
     const notices = readFileSync(resolve("THIRD_PARTY_NOTICES.md"), "utf8");
     assertStringIncludes(notices, "JSONURL");
+    assertStringIncludes(notices, "src/url/parse.ts");
+    assertStringIncludes(notices, "src/url/stringify.ts");
+    assertStringIncludes(notices, "src/codec/web/");
+    assertStringIncludes(notices, "src/internal/codec-errors.ts");
+    assertEquals(notices.includes("src/url.ts"), false);
+    assertEquals(notices.includes("src/internal/web-codec.ts"), false);
     assertStringIncludes(notices, "Copyright (c) 2020 David MacCormack");
     assertStringIncludes(notices, "ZenJSON");
     assertStringIncludes(notices, "Copyright (c) 2023 Etienne Dldc");

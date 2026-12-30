@@ -27,7 +27,7 @@ The query string holds one AQF value representing the positional arguments array
 - With `"json"`, the query is `AQF(args)`.
 - With `"web"`, the query is `AQF(codec.encode(args))`.
 
-AQF encoding accepts only strict JSON values: `null`, booleans, strings, finite numbers other than `-0`, dense arrays, and plain objects. If the query value is not strict JSON, it is not encoded and the client uses `POST`.
+AQF encoding accepts only strict JSON values: `null`, booleans, strings, finite numbers other than `-0`, dense arrays, and plain objects with enumerable string keys only. If the query value is not strict JSON, it is not encoded and the client uses `POST`.
 
 For arguments `[10]`:
 

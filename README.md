@@ -60,19 +60,15 @@ TGP consists of a few simple pieces:
 - **Transport.** Endpoint URLs are
   `<apiBaseUrl>/<segment>.<segment>...`. Arguments are a positional JSON array:
   in the `POST` body for base calls, or in the URL query for optional read `GET`
-  calls. Query and mutation responses are JSON, so query and mutation requests
-  must accept JSON; the package client sends `Accept: application/json` by
-  default. Stream requests require `Accept: text/event-stream` and return SSE.
+  calls. Query and mutation requests must accept JSON. Stream requests require
+  `Accept: text/event-stream` and return SSE.
 - **Companions.** A codec transforms endpoint arguments, results, and stream
   items; error payloads always remain plain JSON. `getSupport` can widen read
   endpoints to also accept `GET`; mutations never leave `POST`.
 
 Discovery is optional for calls. If a client already knows the endpoint path,
-call form, codec (`"json"` default or `"web"`) and GET mode (default `"emptyOnly"`),
-it can call directly. The package client keeps these responsibilities separate:
-`getDiscovery` fetches fresh discovery on every call, while `execQuery`,
-`execMutation` and `execStream` use only the options passed to them and never
-fetch discovery.
+call form, codec (`"json"` default or `"web"`) and `getSupport` mode (default
+`"emptyOnly"`), it can call directly without fetching discovery.
 
 ## Quick discovery example
 
@@ -131,10 +127,9 @@ example `{"json":[]}` or `{"json":[10]}`). For `[10]`:
 
 With `getSupport: "emptyOnly"`, non-empty arguments still use `POST`. The same
 GET rules apply to `stream` read endpoints. Query and mutation requests must
-accept JSON, and the package client sends `Accept: application/json` by default;
-stream `GET` and `POST` requests require `Accept: text/event-stream` and return
-SSE. See [URL encoding](docs/get-url-encoding.md) for the `getSupport` field and
-query encoding.
+accept JSON; stream `GET` and `POST` requests require `Accept: text/event-stream`
+and return SSE. See [URL encoding](docs/get-url-encoding.md) for the `getSupport`
+field and query encoding.
 
 ## Plain HTTP example (base `"json"`, default getSupport `"emptyOnly"`)
 
@@ -276,8 +271,8 @@ data: "updated"
   [`src/discovery.ts`](src/discovery.ts).
 - [Codec specification](docs/web-codecs.md): the closed `"json"` (default plain
   JSON) and `"web"` codec names, the web envelope and its seven tags. Discovery
-  and endpoint error payloads remain plain JSON. The public codec types live in
-  the linked source files.
+  and endpoint error payloads remain plain JSON. The codec specification links
+  the public source types.
 - [URL encoding specification](docs/get-url-encoding.md): `getSupport` discovery
   modes for read endpoints, AQF query syntax, strict JSON eligibility and
   `POST` fallback, and GET error behavior.
