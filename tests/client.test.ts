@@ -564,6 +564,43 @@ describe("direct query and mutation operations", () => {
     );
   });
 
+  test("urlEncoded zero-argument reads use bare GET without codec encoding", async () => {
+    let requestIndex = 0;
+    await withMockFetch(
+      (input, init) => {
+        const req = record(input, init);
+        if (isDiscoveryUrl(req.url)) throw new Error("unexpected discovery request");
+        return requestIndex++ === 0 ? jsonResponse("ok") : envelopeResponse("ok");
+      },
+      async (calls) => {
+        assertEquals(
+          await execQuery<string>(BASE, ["Graph", "hello"], [], { getMode: "urlEncoded" }),
+          "ok",
+        );
+        let call = calls[0];
+        assertEquals(call.method, "GET");
+        assertEquals(call.url, `${BASE}/Graph.hello`);
+        assertEquals(new URL(call.url).search, "");
+        assertEquals(call.body, undefined);
+
+        assertEquals(
+          await execQuery<string>(BASE, ["Graph", "hello"], [], {
+            codec: "web",
+            getMode: "urlEncoded",
+          }),
+          "ok",
+        );
+        call = calls[1];
+        assertEquals(call.method, "GET");
+        assertEquals(call.url, `${BASE}/Graph.hello`);
+        assertEquals(new URL(call.url).search, "");
+        assertEquals(call.body, undefined);
+        assertEquals(calls.length, 2);
+        assertNoDiscoveryCalls(calls);
+      },
+    );
+  });
+
   test("emptyOnly zero-arg GET keeps merged headers and signal while non-empty args POST encoded args", async () => {
     const args = ["Ada", 10];
     await withMockFetch(
@@ -1217,6 +1254,33 @@ describe("direct streaming operations", () => {
         assertEquals(call.headers.get("content-type"), "application/json");
         assertEquals(call.headers.get("accept"), "text/event-stream");
         assertEquals(calls.length, 3);
+        assertNoDiscoveryCalls(calls);
+      },
+    );
+  });
+
+  test("execStream urlEncoded zero-argument read uses bare GET", async () => {
+    await withMockFetch(
+      (input, init) => {
+        const req = record(input, init);
+        if (isDiscoveryUrl(req.url)) throw new Error("unexpected discovery request");
+        return sseResponse(`event: message\ndata: ${JSON.stringify(webCodecEncode("ok"))}\n\n`);
+      },
+      async (calls) => {
+        const values = await collectStream<string>(
+          execStream(BASE, ["Graph", "ticks"], [], {
+            codec: "web",
+            getMode: "urlEncoded",
+          }),
+        );
+        assertEquals(values, ["ok"]);
+        assertEquals(calls.length, 1);
+        const call = calls[0];
+        assertEquals(call.method, "GET");
+        assertEquals(call.url, `${BASE}/Graph.ticks`);
+        assertEquals(new URL(call.url).search, "");
+        assertEquals(call.body, undefined);
+        assertEquals(call.headers.get("accept"), "text/event-stream");
         assertNoDiscoveryCalls(calls);
       },
     );

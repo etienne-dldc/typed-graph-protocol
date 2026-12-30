@@ -16,7 +16,7 @@ function selectReadRequest(
   codec: TCodec,
   getMode: TGPGetMode,
 ): TReadRequest {
-  if (getMode === "emptyOnly" && args.length === 0) {
+  if (args.length === 0 && getMode !== "never") {
     return { method: "GET", url: buildEndpointUrl(baseUrl, path) };
   }
   const encodedArgs = codec.encode(args);
