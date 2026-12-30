@@ -114,7 +114,7 @@ In the core specification (this document) the following are defined:
 - Endpoint arguments are sent as a positional JSON array in the `POST` body with `Content-Type: application/json`. Query and mutation responses are JSON; stream responses are Server-Sent Events (SSE).
 - Query and mutation requests must send an `Accept` header that accepts `application/json`; stream requests must send `Accept: text/event-stream`.
 - Successful query and mutation responses return `200` with `Content-Type: application/json` and the JSON result body.
-- Error responses use `Content-Type: application/json` and a JSON body `{ message, code? }`, where `message` is a required string and `code` is an optional non-empty string.
+- Error responses use `Content-Type: application/json` and a plain JSON body `{ message, code? }`, regardless of the selected codec; `message` is a required string and `code` is an optional non-empty string.
 
 On top of the core specification, two extensions are available:
 - [Web Codec](./web-codecs.md): Extends data that can be used by providing additional encoding and decoding capabilities for standard web data types such as `Date`, `URL`, and `Temporal`, `undefined`...

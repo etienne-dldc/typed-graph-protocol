@@ -115,14 +115,14 @@ export async function* readSse<T>(
 function* applySseEvent<T>(event: TSseEvent, decode: (value: unknown) => unknown): Generator<T> {
   const type = event.event || EVENT_NAME;
   if (type === ERROR_EVENT_NAME) {
-    throw parseSseError(event.data, decode);
+    throw parseSseError(event.data);
   }
   if (event.data !== "") {
     yield decode(JSON.parse(event.data)) as T;
   }
 }
 
-function parseSseError(data: string, decode: (value: unknown) => unknown): TransportError {
+function parseSseError(data: string): TransportError {
   if (data === "") {
     return new TransportError("Stream error", { body: { message: "Stream error" } });
   }
@@ -133,14 +133,7 @@ function parseSseError(data: string, decode: (value: unknown) => unknown): Trans
     return new TransportError(data, { body: data });
   }
 
-  let decoded = parsed;
-  try {
-    decoded = decode(parsed);
-  } catch {
-    decoded = parsed;
-  }
-
-  const fields = extractFields(decoded) ?? extractFields(parsed);
+  const fields = extractFields(parsed);
   const message =
     fields?.message !== undefined
       ? fields.message
@@ -149,7 +142,7 @@ function parseSseError(data: string, decode: (value: unknown) => unknown): Trans
         : String(parsed);
   return new TransportError(message, {
     code: fields?.code,
-    body: decoded,
+    body: parsed,
   });
 }
 
