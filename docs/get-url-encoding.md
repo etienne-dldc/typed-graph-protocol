@@ -34,7 +34,7 @@ For arguments `[10]`:
 - `"json"`: `GET /api/Graph.todos?(10)`
 - `"web"`: `GET /api/Graph.todos?(json:(10))`
 
-Servers parse the query as AQF. With `"json"`, the parsed value must be the arguments array. With `"web"`, it must be a valid Web Codec envelope whose decoded value is the arguments array. Otherwise the request is invalid.
+Servers parse the query as AQF. With `"json"`, the parsed value must be the arguments array. With `"web"`, it must be a valid Web Codec envelope whose decoded value is the arguments array.
 
 ## AQF encoding
 
@@ -49,3 +49,13 @@ Strict JSON values encode as follows:
 AQF reserves `! ( ) , : +`. Within strings, each reserved character is escaped with `!` (`"a,b"` → `a!,b`, `"a:b"` → `a!:b`, `"a!b"` → `a!!b`, `"a+b"` → `a!+b`). Other characters that are not URL-safe are percent-encoded (`"é"` → `%C3%A9`).
 
 Decoding accepts one AQF value, optionally preceded by `?`. Invalid escapes or trailing text make the query invalid.
+
+## Errors
+
+GET requests are rejected when GET is not allowed or the query is invalid:
+
+- In `"never"` mode, GET is not allowed.
+- In `"emptyOnly"` mode, a non-empty query string is invalid.
+- In `"urlEncoded"` mode, invalid AQF, invalid codec data, or a decoded value that is not an arguments array is invalid.
+
+For `query` endpoints, invalid GET arguments return a `400` JSON error. For `stream` endpoints, GET argument failures are sent as an SSE `error` event.
