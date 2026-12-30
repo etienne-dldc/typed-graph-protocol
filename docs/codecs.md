@@ -30,7 +30,7 @@ and AQF GET encoding.
 
 Schema parsers, validation engines, resolvers and HTTP frameworks are outside
 this protocol. Normative language and JSON/data-model conventions follow
-[core §1](specification.md#12-data-model-conventions).
+[core data-model conventions](specification.md#data-model-conventions).
 
 ## 1. How codecs fit into TGP
 
@@ -125,7 +125,7 @@ vocabulary are fixed by the protocol version.
 
 When a client fetches discovery, it validates `codec` in addition to the core
 envelope and top-level checks
-([core §5.3](specification.md#53-validating-discovery-on-the-client)). Direct
+([core discovery validation](specification.md#validating-discovery-on-the-client)). Direct
 calls without discovery choose the codec through `TGPExecOptions.codec`
 (`"json"` default plain JSON or `"web"` strict envelope); omitting it defaults
 to `"json"`.
@@ -447,7 +447,7 @@ Codec errors carry structured data through the reference `CodecErreur` store:
 `{ code, tag?, path? }` plus optional `cause`. Serialized error payloads contain
 `message` and optional `code`; codec `tag`/`path` details appear inside `message`
 when present
-([core §6.7](specification.md#67-error-payloads-and-client-error-handling)).
+([core error payloads and client error handling](specification.md#error-payloads-and-client-error-handling)).
 
 | Code | Meaning with the web codec |
 | --- | --- |
@@ -474,7 +474,7 @@ the codes above. Unknown tags reached during restoration fail with
 ### 6.1 Server error encoding with safe fallback
 
 Error payloads have the core shape `{ message: string; code?: string }`
-([core §6.7](specification.md#67-error-payloads-and-client-error-handling)).
+([core error payloads and client error handling](specification.md#error-payloads-and-client-error-handling)).
 Serialized payloads contain `message` and optional `code`; codec `tag`/`path`
 text appears inside `message`. Responses use
 `Content-Type: application/json`, or the same payload as SSE `error` event data
@@ -520,7 +520,7 @@ a readable `500`.
 ## 7. Builtin wire representation
 
 Builtins are schema vocabulary
-([core §7](specification.md#7-builtins-and-schema-values)). Their wire
+([core builtins and schema values](specification.md#builtins-and-schema-values)). Their wire
 representation comes from the selected codec, based on runtime values. The twelve
 standard schema builtins, plus runtime `undefined` (which the reference parser
 treats as a runtime-only tag), map as follows:
@@ -538,7 +538,7 @@ In the reference implementation, standard builtins are validation-only: `Date`,
 `BigInt`, `URL`, `RegExp` and Temporal values validate runtime instances, while
 wire encoding is performed solely by ordinary JSON (`"json"` default) or active
 `"web"` codec based on runtime values
-([core §7.2](specification.md#72-standard-builtins)).
+([core standard builtins](specification.md#standard-builtins)).
 
 ## 8. Codec conformance
 
@@ -547,7 +547,7 @@ Implementations using this extension follow the shared codec-name rules:
 optional. Implementations that do not support `"web"` do not advertise or
 configure it and need not satisfy web-specific rules. Codec implementations must
 also satisfy core server/client conformance
-([core §8.3–§8.4](specification.md#83-server-conformance)).
+([core conformance](specification.md#conformance)).
 
 ### Server requirements
 
