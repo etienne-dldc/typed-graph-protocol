@@ -36,6 +36,10 @@ Web Codec supports all plain JSON values plus seven tagged runtime types:
 
 Values outside this set are rejected rather than serialized lossily.
 
+## Strict values
+
+With `"web"` active, values outside the supported set are rejected instead of being coerced or dropped. This includes functions, symbols, `Map`, `Set`, `Error`, class instances, sparse array holes, and cyclic values. On decode, the `json` tree must be strictly JSON-safe.
+
 ## Where the codec applies
 
 The selected codec applies to endpoint payloads:
