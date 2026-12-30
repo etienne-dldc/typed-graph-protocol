@@ -42,7 +42,7 @@ Strict JSON values encode as follows:
 
 - `null`, `true`, and `false` are written unchanged.
 - Finite numbers are written in decimal form, such as `123`, `-1.5`, or `1e+21`.
-- Strings are percent-encoded, with AQF escapes for reserved characters. The empty string is `!e`. A string that would otherwise read as `true`, `false`, `null`, or a number is prefixed with `!` (`"true"` → `!true`, `"0"` → `!0`). A literal space becomes `+`.
+- Strings are percent-encoded, with AQF escapes for reserved characters. The empty string is `!e`. A string that would otherwise read as `true`, `false`, `null`, or a number is escaped (`"true"` → `!true`, `"0"` → `!0`, `"1e+3"` → `1e!+3`). A literal space becomes `+`.
 - Arrays are `()` when empty and `(v1,v2,...)` otherwise.
 - Objects are `(:)` when empty and `(k1:v1,k2:v2,...)` otherwise. Object keys are encoded as strings.
 
