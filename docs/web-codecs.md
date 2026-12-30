@@ -14,6 +14,12 @@ The repository exposes [`webCodecEncode`](../src/codec/web/index.ts) and [`webCo
 
 TGP v1 defines only two codec names: `"json"` and `"web"`. The discovery `codec` field selects the codec for endpoint payloads; when omitted, `"json"` is used. Direct callers can also select a codec without fetching discovery.
 
+When `"web"` is selected, servers do not accept plain JSON endpoint payloads; every payload must use the Web Codec envelope.
+
+## The `"json"` codec
+
+The `"json"` codec is the default. Payloads are ordinary JSON with no envelope, and no tagged values are added. Only JSON-compatible values are preserved; richer runtime values such as `Date`, `BigInt`, `URL`, `RegExp`, special numbers, `undefined`, and Temporal values are not represented faithfully.
+
 ## Supported values
 
 Web Codec supports all plain JSON values plus seven tagged runtime types:
