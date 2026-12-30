@@ -39,13 +39,13 @@ export interface ApiObjectType {
 export interface ApiRefType {
   kind: "ref";
   name: string;
-  params: ApiType[];
+  params?: ApiType[];
 }
 
 export interface ApiBuiltinType {
   kind: "builtin";
   name: string;
-  params: ApiType[];
+  params?: ApiType[];
 }
 
 export interface ApiFunctionType {
@@ -102,7 +102,7 @@ export type ApiNode = ApiNamespace | ApiEndpoint;
 export interface ApiTypeDeclaration {
   name: string;
   kind: "interface" | "alias";
-  parameters: string[];
+  parameters?: string[];
   comment?: string;
   properties?: ApiObjectProperty[];
   type?: ApiType;

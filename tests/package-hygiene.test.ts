@@ -4,6 +4,10 @@ import { describe, test } from "vite-plus/test";
 import pkg from "../package.json";
 import * as root from "typed-graph-protocol";
 import type {
+  ApiBuiltinType,
+  ApiRefType,
+  ApiType,
+  ApiTypeDeclaration,
   TGPDiscoveryOptions as RootTGPDiscoveryOptions,
   TGPExecOptions as RootTGPExecOptions,
   TGPGetMode,
@@ -163,6 +167,44 @@ describe("package hygiene", () => {
     const roundTripEnvelope: RootTWebEnvelope = envelope;
     assertEquals(roundTripEnvelope.meta?.v, 1);
     assertEquals(roundTripEnvelope.meta?.values, metaValues);
+    const refWithoutParams: ApiRefType = { kind: "ref", name: "Node" };
+    const refWithParams: ApiRefType = {
+      kind: "ref",
+      name: "Node",
+      params: [{ kind: "primitive", type: "string" }],
+    };
+    const builtinWithoutParams: ApiBuiltinType = { kind: "builtin", name: "Array" };
+    const builtinWithParams: ApiBuiltinType = {
+      kind: "builtin",
+      name: "Array",
+      params: [{ kind: "primitive", type: "number" }],
+    };
+    const apiTypes: ApiType[] = [
+      refWithoutParams,
+      refWithParams,
+      builtinWithoutParams,
+      builtinWithParams,
+    ];
+    assertEquals(refWithoutParams.params, undefined);
+    assertEquals(refWithParams.params?.length, 1);
+    assertEquals(builtinWithoutParams.params, undefined);
+    assertEquals(builtinWithParams.params?.length, 1);
+    assertEquals(
+      apiTypes.map((type) => type.kind),
+      ["ref", "ref", "builtin", "builtin"],
+    );
+    const declarationWithoutParameters: ApiTypeDeclaration = {
+      name: "Node",
+      kind: "interface",
+    };
+    const declarationWithParameters: ApiTypeDeclaration = {
+      name: "Box",
+      kind: "alias",
+      parameters: ["T"],
+      type: { kind: "ref", name: "T" },
+    };
+    assertEquals(declarationWithoutParameters.parameters, undefined);
+    assertEquals(declarationWithParameters.parameters, ["T"]);
     assertEquals(root.stringifyJsonURL, stringifyJsonURL);
     assertEquals(root.parseJsonURL, parseJsonURL);
     assertEquals(root.tryBuildGetUrl, tryBuildGetUrl);
