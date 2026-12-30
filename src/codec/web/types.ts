@@ -14,9 +14,7 @@ export type TWebTagName =
   | "temporal"
   | "undefined";
 
-export type TWebMetaNode =
-  | [name: TWebTagName]
-  | [name: TWebTagName, children: Record<string, TWebMetaNode>];
+export type TWebMetaNode = TWebTagName;
 
 export type TWebMetaValues = TWebMetaNode | Record<string, TWebMetaNode>;
 
@@ -69,6 +67,6 @@ export interface TWebTag {
 
 export interface TSanitizeNode {
   readonly json: unknown;
-  readonly type?: string;
-  readonly children?: Record<string, unknown>;
+  readonly type?: TWebTagName;
+  readonly children?: Record<string, TWebMetaNode>;
 }

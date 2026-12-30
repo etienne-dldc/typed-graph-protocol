@@ -13,10 +13,10 @@ import {
   isPlainObject,
   setOwn,
 } from "./helpers.ts";
-import { addAnnotations, createMetaNode } from "./metadata.ts";
+import { addAnnotations } from "./metadata.ts";
 import { assertWebCodecOptions } from "./options.ts";
 import { createWebTags } from "./tags.ts";
-import type { TSanitizeNode, TWebCodecOptions, TWebTag } from "./types.ts";
+import type { TSanitizeNode, TWebCodecOptions, TWebMetaNode, TWebTag } from "./types.ts";
 
 export function encodeWebValue(value: unknown, options: TWebCodecOptions): unknown {
   assertWebCodecOptions(options);
@@ -64,7 +64,6 @@ function sanitizeData(data: unknown, tags: readonly TWebTag[]): unknown {
         return {
           json: sanitizedPayload.json,
           type: matched.name,
-          children: sanitizedPayload.children,
         };
       }
       if (Array.isArray(item)) return traverseArray(item, path);
@@ -82,7 +81,7 @@ function sanitizeData(data: unknown, tags: readonly TWebTag[]): unknown {
         return throwInvalidJsonValue(formatIndexPath(path, index), undefined);
       }
     }
-    const children: Record<string, unknown> = {};
+    const children: Record<string, TWebMetaNode> = {};
     let hasChildren = false;
     const json = items.map((item, index) => {
       const result = traverse(item, formatIndexPath(path, index));
@@ -93,7 +92,7 @@ function sanitizeData(data: unknown, tags: readonly TWebTag[]): unknown {
   };
 
   const traverseObject = (item: Record<string, unknown>, path: string): TSanitizeNode => {
-    const children: Record<string, unknown> = {};
+    const children: Record<string, TWebMetaNode> = {};
     let hasChildren = false;
     const json: Record<string, unknown> = {};
     for (const [key, value] of Object.entries(item)) {
@@ -120,7 +119,7 @@ function sanitizeData(data: unknown, tags: readonly TWebTag[]): unknown {
     return {
       json: result.json,
       meta: {
-        values: createMetaNode(result.type, result.children),
+        values: result.type,
         v: 1,
       },
     };

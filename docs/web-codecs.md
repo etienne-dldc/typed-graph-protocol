@@ -64,7 +64,7 @@ For example, a `Date` is encoded as:
 ```json
 {
   "json": "2024-01-15T00:00:00.000Z",
-  "meta": { "v": 1, "values": ["date"] }
+  "meta": { "v": 1, "values": "date" }
 }
 ```
 
@@ -84,14 +84,14 @@ Each supported runtime type uses a fixed tag in `meta.values`:
 
 ## Metadata paths
 
-`meta.values` is either a root metadata node or a map from JSON paths to metadata nodes. A metadata node is `[tag]`. Paths join object keys and array indices with `.`; literal `.` and `\` in keys are escaped as `\.` and `\\`.
+`meta.values` is either a root tag string or a map from JSON paths to tag strings. Paths join object keys and array indices with `.`; literal `.` and `\` in keys are escaped as `\.` and `\\`.
 
 For example, `{ a: undefined, b: 1 }` encodes as:
 
 ```json
 {
   "json": { "a": null, "b": 1 },
-  "meta": { "v": 1, "values": { "a": ["undefined"] } }
+  "meta": { "v": 1, "values": { "a": "undefined" } }
 }
 ```
 
