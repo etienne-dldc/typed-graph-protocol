@@ -148,6 +148,8 @@ The `protocolVersion` field indicates the version of the Typed Graph Protocol th
 
 The `api` field contains the API tree, which describes the namespaces and endpoints available in the API. This tree allows clients to discover the structure of the API, including the names of namespaces, the endpoints within each namespace, and the types of arguments and return values for each endpoint.
 
+Namespaces contain child nodes in `children`. An endpoint path is derived by walking from the root namespace to the endpoint and collecting each `name`; for example, `Graph → users → byId` gives `["Graph", "users", "byId"]`. Clients must find nodes by traversing `children` by `name`, not by relying on array order.
+
 See [`src/discovery.ts`](../src/discovery.ts) for the full definition of the API tree and related types.
 
 ### Codec
