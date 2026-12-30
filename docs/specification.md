@@ -138,6 +138,8 @@ Discovery and API tree shapes are defined normatively in
 [`src/discovery.ts`](../src/discovery.ts). That file is the single source of truth for `TGP_PROTOCOL_VERSION`, `TGPCodecName`, `TGPGetMode`, all `Api*`
 types, `DiscoveryV1` and `TGPDiscovery`.
 
+Discovery is optional for endpoint calls: a client that already knows the endpoint path and how to call it can call the endpoint directly without fetching discovery.
+
 ### Protocol Version
 
 The `protocolVersion` field indicates the version of the Typed Graph Protocol that the API adheres to. Clients should check this value to ensure compatibility with the API. Currently, the only supported version is `1`.
