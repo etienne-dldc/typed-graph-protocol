@@ -8,6 +8,8 @@ The core `"json"` codec remains the default and uses plain JSON with no envelope
 
 The codec is selected through the discovery `codec` field (omitted means `"json"`) or directly by callers. The additional value types supported by Web Codec, such as `URL`, `Date`, and `Temporal`, are declared as builtins in schemas.
 
+The repository exposes [`webCodecEncode`](../src/codec/web/index.ts) and [`webCodecDecode`](../src/codec/web/index.ts) (from the `typed-graph-protocol/codec/web` subpath) to encode and decode Web Codec envelopes.
+
 ## Supported values
 
 Web Codec supports all plain JSON values plus seven tagged runtime types:
@@ -77,3 +79,9 @@ For example, `{ a: undefined, b: 1 }` encodes as:
   "meta": { "v": 1, "values": { "a": ["undefined"] } }
 }
 ```
+
+## Decoding
+
+Decoding validates the envelope and its metadata, then restores each tagged value using its fixed tag. Plain JSON values remain unchanged.
+
+Invalid envelopes, metadata, or tag payloads reject the value rather than falling back to plain JSON.
