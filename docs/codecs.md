@@ -414,7 +414,8 @@ server/client conformance ([core §8.3–§8.4](specification.md#83-server-confo
   rules (§5). Error payloads **MUST** use codec-aware encoding with safe JSON
   fallback (§6.1); discovery errors remain plain JSON. **MUST NOT** emit custom
   tags/names or promise custom builtin serialization. When URL encoding is also
-  implemented, apply active `web` to AQF GET arguments.
+  implemented, apply active `web` to AQF GET arguments for read endpoints
+  (`query` and `stream`).
 - **Client MUST NOT** require discovery/`ApiTree` validation before direct
   calls. On discovery fetch, **MUST** parse plain JSON, validate
   `protocolVersion`, then optional `codec` (absent plain JSON; invalid
@@ -423,8 +424,9 @@ server/client conformance ([core §8.3–§8.4](specification.md#83-server-confo
   support `web` via passed `TGPExecOptions.codec` (or plain JSON omitted) for
   direct calls and error parsing; `getDiscovery` validates metadata only while
   direct functions never fetch/select codec from discovery. **MUST** encode
-  arguments once, send JSON POST body or permitted GET form, parse JSON
-  responses and decode SSE items/errors with active encoding; **MUST** handle
+  arguments once, send JSON POST body or permitted GET form for read endpoints
+  (`query` and `stream`), parse JSON responses or SSE items/errors with active
+  encoding; **MUST** handle
   errors with codec decode and safe raw/plain fallback, distinguishing
   pre-stream statuses from SSE `error` events. **SHOULD** use bounded
   `maxDepth`/`maxNodes` (reference defaults 128/100_000) and support Temporal

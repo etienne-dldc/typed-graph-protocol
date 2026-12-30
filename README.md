@@ -15,8 +15,8 @@ TGP v1 is a **core base protocol** plus two optional companions:
   codec for values plain JSON cannot preserve. Plain JSON is core base behavior,
   not a named codec.
 - **URL encoding extension:** optional discovery `get` (`"never"`,
-  `"emptyOnly"` or `"urlEncoded"`, absent `"never"`) and optional AQF GET query
-  requests with POST fallback.
+  `"emptyOnly"` or `"urlEncoded"`, absent `"never"`) and optional AQF GET
+  requests for read endpoints (`query` and `stream`) with POST fallback.
 
 **Status:** protocol version 1 (early draft). Normative specifications:
 [core](docs/specification.md), [codec](docs/codecs.md), [URL encoding](docs/url-encoding.md).
@@ -33,8 +33,8 @@ describe current `@dldc/ts-api` behavior rather than guarantees.
 - **Optional codecs instead of ad-hoc types:** `web` preserves dates, bigints,
   URLs, regexps, special numbers, `undefined` and Temporal values; no named
   `"json"` codec exists.
-- **Optional inspectable GET:** short queries may use AQF query text with a
-  round-trip check and POST fallback.
+- **Optional inspectable GET:** short reads (`query` or `stream` GET) may use
+  AQF query text with a round-trip check and POST fallback.
 - **Non-goals:** schema authoring/parsing/validation, authentication/TLS,
   rate limiting, custom codecs/tags, routing/CORS/caching/versioning beyond
   `protocolVersion`, and non-SSE streaming.
@@ -45,9 +45,9 @@ describe current `@dldc/ts-api` behavior rather than guarantees.
 | --- | --- |
 | **API tree** (`ApiTree`) | JSON description of root namespaces, nested namespaces, endpoints, arguments, result types and named declarations. Node paths are derived by walking the tree and concatenating `name` values; clients traverse `children` by `name` to accumulate path segments. Namespace and endpoint names are non-empty and match `^[A-Za-z0-9_-~]+$` (ASCII letters, digits, `_`, `-`, `~`). |
 | **Discovery** | Plain JSON `GET <apiBaseUrl>` returning `{ protocolVersion: 1, api }`. Core-only servers emit only those fields; companions optionally add `codec: "web"` and/or `get` (combined `{ protocolVersion, get, codec, api }`). |
-| **Endpoint** | `ApiEndpoint` with `type: "query" | "mutation" | "stream"`; `returns` is the result type or streamed item type. |
-| **Transport** | `<apiBaseUrl>/<segment>.<segment>...`; query/mutation JSON, stream SSE; arguments are a positional JSON array sent in the body and the endpoint path travels in the URL. |
-| **Extensions** | Codec transforms endpoint arguments/results/stream items/errors; `get` modes widen query endpoints to GET as specified. Mutations/streams stay POST. |
+| **Endpoint** | `ApiEndpoint` with `type: "query" | "mutation" | "stream"`; `query` and `stream` are reads, `mutation` is a write; `returns` is the result type or streamed item type. |
+| **Transport** | `<apiBaseUrl>/<segment>.<segment>...`; query/mutation JSON, stream SSE; arguments are a positional JSON array sent in the `POST` body, or in the URL query for read `GET` requests; the endpoint path travels in the URL. |
+| **Extensions** | Codec transforms endpoint arguments/results/stream items/errors; `get` modes widen read endpoints (`query` and `stream`) to `GET` as specified. Mutations stay `POST`. |
 
 Discovery is optional for calls: a client can use known path/call form plus
 configured codec (`"web"` or omitted plain JSON) and GET mode (default
@@ -96,11 +96,13 @@ Core discovery is `{ protocolVersion, api }`; `get` and `codec` are optional
 companions. Absent `codec` means plain-JSON base; absent `get` means `"never"`,
 and explicit `"get": "never"` is valid. Calling `Graph.todos` with no arguments
 sends `POST /api/Graph.todos` with body `[]` in base mode, or `{"json":[]}` with
-`web`; with `get: "emptyOnly"` or `"urlEncoded"` a zero-argument query may use
-`GET /api/Graph.todos` with no query string. For `[10]`: base POST body `[10]`;
-web POST body `{"json":[10]}`; `urlEncoded` GET
+`web`; with `get: "emptyOnly"` or `"urlEncoded"` a zero-argument read endpoint
+(`query` or `stream`) may use `GET /api/Graph.todos` with no query string. For
+`[10]`: base POST body `[10]`; web POST body `{"json":[10]}`; `urlEncoded` GET
 `GET /api/Graph.todos?(json:(10))`. With `get: "emptyOnly"`, non-empty args use
-POST. See [URL encoding §2](docs/url-encoding.md#2-discovery-field-get) and
+POST. The same GET rules apply to `stream` read endpoints; stream GET and POST
+requests both require `Accept: text/event-stream` and return SSE. See
+[URL encoding §2](docs/url-encoding.md#2-discovery-field-get) and
 [§3](docs/url-encoding.md#3-get-query-value-and-aqf).
 
 ## Documentation
@@ -111,8 +113,9 @@ POST. See [URL encoding §2](docs/url-encoding.md#2-discovery-field-get) and
 - [Codec specification](docs/codecs.md): `web` codec rules with contract and
   types linked to source files, plain-JSON base, seven tags, errors and
   conformance.
-- [URL encoding specification](docs/url-encoding.md): `get` modes, AQF rules,
-  client self-check/fallback and server limits.
+- [URL encoding specification](docs/url-encoding.md): `get` modes for read
+  endpoints (`query` and `stream`), AQF rules, client self-check/fallback and
+  server limits.
 
 ## NPM package
 
@@ -131,8 +134,10 @@ package built with vite-plus (`vp`). Public subpaths:
 `execQuery`/`execMutation`/`execStream` calls never fetch discovery, never use
 discovery metadata to change codec or GET mode and never refetch after errors.
 The discovery field is named `get`; the client option is named `getMode`.
-`exec*` defaults to plain JSON and `"never"` (POST-only queries); clients may
-always choose POST instead of GET.
+`execQuery` and `execStream` use configured `getMode` for read endpoints
+(default `"never"`, POST-only); `execMutation` always uses `POST`. Clients may
+always choose `POST` instead of `GET`, and stream calls always require
+`Accept: text/event-stream` and SSE.
 
 ```ts
 import type { TGPDiscovery } from "typed-graph-protocol";
@@ -177,7 +182,7 @@ const events = execStream<{ id: string }>(
   baseUrl,
   ["Graph", "events"],
   [],
-  { codec: "web", init },
+  { codec: "web", getMode: "urlEncoded", init },
 );
 // for await (const event of events) { ... }
 
