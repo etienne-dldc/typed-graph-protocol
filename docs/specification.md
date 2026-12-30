@@ -184,3 +184,5 @@ The main purpose of endpoint type is to instruct clients on how to interact with
 
 Namespace and endpoint names, and therefore derived path segments, **MUST** be non-empty and match `^[A-Za-z0-9_-~]+$`. Dots, slashes, spaces, percent signs, non-ASCII characters and all other characters are forbidden. A graph with an invalid namespace or endpoint name is invalid, and implementations **MUST** reject it while parsing or building the graph. `.` is
 reserved as the endpoint URL separator.
+
+Endpoint URLs append the derived path segments to the API base URL, joined with `.`. For example, path `["Graph", "users", "byId"]` becomes `/api/Graph.users.byId`.
