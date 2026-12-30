@@ -171,7 +171,7 @@ See [GET URL Encoding](./get-url-encoding.md) for more details.
 
 Builtins are types defined outside the schema and are not listed in `ApiTree.types`. They are considered opaque and act as an escape hatch; their definitions are not discoverable.
 
-With the `"json"` codec, builtin values must be JSON-compatible to be transmitted. With the `"web"` codec, builtin values must be compatible with the types supported by Web Codec. The additional types supported by Web Codec, such as `URL`, `Date`, and `Temporal`, are declared as builtins.
+Builtins are independent of the codec. To be transmitted, a builtin value must be encodable by the active codec: it must be JSON-compatible with `"json"`, or plain JSON or a supported Web Codec value with `"web"`. Web Codec adds wire encodings for certain runtime values, such as `Date`, `URL`, and `Temporal`; it does not define builtin types.
 
 ## Endpoint types
 

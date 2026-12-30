@@ -6,7 +6,7 @@ The Web Codec extension defines an optional codec named `"web"` that allows endp
 
 The core `"json"` codec remains the default and uses plain JSON with no envelope. When `"web"` is active, endpoint arguments, results, and stream items use a tagged JSON envelope that preserves supported values. Discovery and error payloads always remain plain JSON.
 
-The additional value types supported by Web Codec, such as `URL`, `Date`, and `Temporal`, are declared as builtins in schemas.
+Web Codec only adds wire encodings for the tagged runtime values listed below; it does not define schema builtins. A builtin value must be encodable by the active codec to be transmitted.
 
 The repository exposes [`webCodecEncode`](../src/codec/web/index.ts) and [`webCodecDecode`](../src/codec/web/index.ts) (from the `typed-graph-protocol/codec/web` subpath) to encode and decode Web Codec envelopes.
 
