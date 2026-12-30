@@ -1,3 +1,5 @@
+# Typed Graph Protocol (TGP) Specification
+
 Typed Graph Protocol (TGP) is a specification for RPC-like HTTP communication with a focus on typed graph structures.
 
 ## Overview
