@@ -291,6 +291,7 @@ data: {"data":"updated"}
 - [URL encoding specification](docs/get-url-encoding.md): `getSupport` discovery
   modes for read endpoints, `args`/`meta` AQF query syntax, strict parameter
   parsing, strict JSON eligibility and `POST` fallback, and GET error behavior.
+- [Changelog](CHANGELOG.md): notable changes to this package.
 
 ## NPM package
 
