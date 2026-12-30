@@ -978,4 +978,306 @@ describe("direct streaming operations", () => {
       },
     );
   });
+
+  test("execStream honors never and emptyOnly get modes with stream headers, signal and SSE decode", async () => {
+    const args = ["Ada", 10];
+    const encodedArgs = webCodecEncode(args);
+    let requestIndex = 0;
+    await withMockFetch(
+      (input, init) => {
+        const req = record(input, init);
+        if (isDiscoveryUrl(req.url)) throw new Error("unexpected discovery request");
+        requestIndex += 1;
+        const result =
+          requestIndex === 1 ? "never-post" : requestIndex === 2 ? "empty-get" : "empty-post";
+        return sseResponse(`event: message\ndata: ${JSON.stringify(webCodecEncode(result))}\n\n`);
+      },
+      async (calls) => {
+        const controller = new AbortController();
+
+        const neverValues = await collectStream<string>(
+          execStream(BASE, ["Graph", "ticks"], args, {
+            codec: "web",
+            getMode: "never",
+            init: {
+              headers: { Authorization: "Bearer never", "X-Trace": "never" },
+              signal: controller.signal,
+            },
+          }),
+        );
+        assertEquals(neverValues, ["never-post"]);
+        let call = calls[0];
+        assertEquals(call.method, "POST");
+        assertEquals(call.url, `${BASE}/Graph.ticks`);
+        assertEquals(call.body, JSON.stringify(encodedArgs));
+        assertEquals(call.headers.get("content-type"), "application/json");
+        assertEquals(call.headers.get("accept"), "text/event-stream");
+        assertEquals(call.headers.get("authorization"), "Bearer never");
+        assertEquals(call.headers.get("x-trace"), "never");
+        assertEquals(call.init?.signal, controller.signal);
+
+        const emptyValues = await collectStream<string>(
+          execStream(BASE, ["Graph", "ticks"], [], {
+            codec: "web",
+            getMode: "emptyOnly",
+            init: {
+              headers: { Authorization: "Bearer empty" },
+              signal: controller.signal,
+            },
+          }),
+        );
+        assertEquals(emptyValues, ["empty-get"]);
+        call = calls[1];
+        assertEquals(call.method, "GET");
+        assertEquals(call.url, `${BASE}/Graph.ticks`);
+        assertEquals(new URL(call.url).search, "");
+        assertEquals(call.body, undefined);
+        assertEquals(call.headers.get("content-type"), "application/json");
+        assertEquals(call.headers.get("accept"), "text/event-stream");
+        assertEquals(call.headers.get("authorization"), "Bearer empty");
+        assertEquals(call.init?.signal, controller.signal);
+
+        const postValues = await collectStream<string>(
+          execStream(BASE, ["Graph", "ticks"], args, {
+            codec: "web",
+            getMode: "emptyOnly",
+          }),
+        );
+        assertEquals(postValues, ["empty-post"]);
+        call = calls[2];
+        assertEquals(call.method, "POST");
+        assertEquals(call.url, `${BASE}/Graph.ticks`);
+        assertEquals(call.body, JSON.stringify(encodedArgs));
+        assertEquals(call.headers.get("content-type"), "application/json");
+        assertEquals(call.headers.get("accept"), "text/event-stream");
+        assertEquals(calls.length, 3);
+        assertNoDiscoveryCalls(calls);
+      },
+    );
+  });
+
+  test("execStream urlEncoded uses AQF GET for plain JSON and web codec with header overrides", async () => {
+    const plainArgs = ["Ada", 10];
+    const webArgs = [new Date("2024-01-15T00:00:00.000Z"), 12345678901234567890n];
+    const webResult = {
+      at: new Date("2024-02-20T12:00:00.000Z"),
+      count: 7n,
+    };
+    await withMockFetch(
+      (input, init) => {
+        const req = record(input, init);
+        if (isDiscoveryUrl(req.url)) throw new Error("unexpected discovery request");
+        if (req.url.startsWith(`${BASE}/Graph.plain?`)) {
+          return sseResponse(`event: message\ndata: 1\n\ndata: {"ok":true}\n\n`);
+        }
+        if (req.url.startsWith(`${BASE}/Graph.web?`)) {
+          return sseResponse(
+            `event: message\ndata: ${JSON.stringify(webCodecEncode(webResult))}\n\n`,
+          );
+        }
+        throw new Error(`unexpected request ${req.url}`);
+      },
+      async (calls) => {
+        const plainValues = await collectStream<unknown>(
+          execStream(BASE, ["Graph", "plain"], plainArgs, {
+            getMode: "urlEncoded",
+            init: {
+              headers: {
+                Accept: "application/vnd.tgp.stream+json",
+                "X-Trace": "plain",
+              },
+            },
+          }),
+        );
+        assertEquals(plainValues, [1, { ok: true }]);
+        let call = calls[0];
+        assertEquals(call.method, "GET");
+        assertEquals(call.url, `${BASE}/Graph.plain?${stringifyJsonURL(plainArgs)}`);
+        assertEquals(call.body, undefined);
+        assertEquals(call.headers.get("content-type"), "application/json");
+        assertEquals(call.headers.get("accept"), "application/vnd.tgp.stream+json");
+        assertEquals(call.headers.get("x-trace"), "plain");
+
+        const webValues = await collectStream<any>(
+          execStream(BASE, ["Graph", "web"], webArgs, {
+            codec: "web",
+            getMode: "urlEncoded",
+            init: { headers: { Authorization: "Bearer web" } },
+          }),
+        );
+        assertEquals(webValues[0].at instanceof Date, true);
+        assertEquals(webValues[0].at.toISOString(), webResult.at.toISOString());
+        assertEquals(webValues[0].count, webResult.count);
+        call = calls[1];
+        assertEquals(call.method, "GET");
+        assertEquals(call.url, `${BASE}/Graph.web?${stringifyJsonURL(webCodecEncode(webArgs))}`);
+        assertEquals(call.body, undefined);
+        assertEquals(call.headers.get("content-type"), "application/json");
+        assertEquals(call.headers.get("accept"), "text/event-stream");
+        assertEquals(call.headers.get("authorization"), "Bearer web");
+        assertEquals(calls.length, 2);
+        assertNoDiscoveryCalls(calls);
+      },
+    );
+  });
+
+  test("execStream urlEncoded falls back to POST without re-encoding for long URLs and lossy JSON", async () => {
+    const longArgs = ["a".repeat(3000), "b", "c"];
+    await withMockFetch(
+      (input, init) => {
+        const req = record(input, init);
+        if (isDiscoveryUrl(req.url)) throw new Error("unexpected discovery request");
+        return sseResponse(
+          `event: message\ndata: ${JSON.stringify(webCodecEncode("fallback"))}\n\n`,
+        );
+      },
+      async (calls) => {
+        const values = await collectStream<string>(
+          execStream(BASE, ["Graph", "ticks"], longArgs, {
+            codec: "web",
+            getMode: "urlEncoded",
+          }),
+        );
+        assertEquals(values, ["fallback"]);
+        assertEquals(calls.length, 1);
+        assertNoDiscoveryCalls(calls);
+        const call = calls[0];
+        assertEquals(call.method, "POST");
+        assertEquals(call.url, `${BASE}/Graph.ticks`);
+        assertEquals(call.body, JSON.stringify(webCodecEncode(longArgs)));
+        assertEquals(call.headers.get("content-type"), "application/json");
+        assertEquals(call.headers.get("accept"), "text/event-stream");
+      },
+    );
+
+    for (const [args, expectedBody] of [
+      [[-0], "[0]"],
+      [[Number.NaN], "[null]"],
+    ] as [unknown[], string][]) {
+      await withMockFetch(
+        (input, init) => {
+          const req = record(input, init);
+          if (isDiscoveryUrl(req.url)) throw new Error("unexpected discovery request");
+          return sseResponse(`event: message\ndata: "lossy-ok"\n\n`);
+        },
+        async (calls) => {
+          const values = await collectStream<string>(
+            execStream(BASE, ["Graph", "ticks"], args, { getMode: "urlEncoded" }),
+          );
+          assertEquals(values, ["lossy-ok"]);
+          assertEquals(calls.length, 1);
+          assertNoDiscoveryCalls(calls);
+          const call = calls[0];
+          assertEquals(call.method, "POST");
+          assertEquals(call.url, `${BASE}/Graph.ticks`);
+          assertEquals(call.body, expectedBody);
+          assertEquals(call.headers.get("content-type"), "application/json");
+          assertEquals(call.headers.get("accept"), "text/event-stream");
+        },
+      );
+    }
+  });
+
+  test("execStream GET surfaces non-2xx transport errors and SSE error events", async () => {
+    await withMockFetch(
+      (input, init) => {
+        const req = record(input, init);
+        if (isDiscoveryUrl(req.url)) throw new Error("unexpected discovery request");
+        return envelopeResponse(
+          { message: "forbidden stream", code: "E_FORBIDDEN" },
+          403,
+          "Forbidden",
+        );
+      },
+      async (calls) => {
+        const error = await assertRejects<TransportError>(
+          () =>
+            collectStream(
+              execStream(BASE, ["Graph", "ticks"], [], {
+                codec: "web",
+                getMode: "emptyOnly",
+              }),
+            ),
+          TransportError,
+        );
+        assertEquals(error.status, 403);
+        assertEquals(error.statusText, "Forbidden");
+        assertEquals(error.message, "forbidden stream");
+        assertEquals(error.code, "E_FORBIDDEN");
+        assertEquals(error.body, { message: "forbidden stream", code: "E_FORBIDDEN" });
+        assertEquals(error.response instanceof Response, true);
+        assertEquals(calls.length, 1);
+        assertNoDiscoveryCalls(calls);
+        assertEquals(calls[0].method, "GET");
+        assertEquals(calls[0].url, `${BASE}/Graph.ticks`);
+        assertEquals(calls[0].headers.get("accept"), "text/event-stream");
+        assertEquals(calls[0].headers.get("content-type"), "application/json");
+      },
+    );
+
+    const args = [1, "x"];
+    await withMockFetch(
+      (input, init) => {
+        const req = record(input, init);
+        if (isDiscoveryUrl(req.url)) throw new Error("unexpected discovery request");
+        return sseResponse(`event: error\ndata: {"message":"get boom","code":"E_GET_STREAM"}\n\n`);
+      },
+      async (calls) => {
+        const error = await assertRejects<TransportError>(
+          () =>
+            collectStream(execStream(BASE, ["Graph", "ticks"], args, { getMode: "urlEncoded" })),
+          TransportError,
+        );
+        assertEquals(error.status, undefined);
+        assertEquals(error.message, "get boom");
+        assertEquals(error.code, "E_GET_STREAM");
+        assertEquals(error.body, { message: "get boom", code: "E_GET_STREAM" });
+        assertEquals(calls.length, 1);
+        assertNoDiscoveryCalls(calls);
+        assertEquals(calls[0].method, "GET");
+        assertEquals(calls[0].url, `${BASE}/Graph.ticks?${stringifyJsonURL(args)}`);
+        assertEquals(calls[0].body, undefined);
+        assertEquals(calls[0].headers.get("accept"), "text/event-stream");
+      },
+    );
+  });
+
+  test("execStream applies per-call web codec limits and Temporal options", async () => {
+    const dateValue = Temporal.PlainDate.from("2024-01-15");
+    const deepResult = { a: { b: { c: "ok" } } };
+    let requestIndex = 0;
+    await withMockFetch(
+      (input, init) => {
+        const req = record(input, init);
+        if (isDiscoveryUrl(req.url)) throw new Error("unexpected discovery request");
+        requestIndex += 1;
+        const value = requestIndex === 1 ? dateValue : deepResult;
+        return sseResponse(`event: message\ndata: ${JSON.stringify(webCodecEncode(value))}\n\n`);
+      },
+      async (calls) => {
+        await withoutGlobalTemporal(async () => {
+          const decoded = await collectStream<Temporal.PlainDate>(
+            execStream(BASE, ["Graph", "ticks"], ["x"], {
+              codec: "web",
+              temporal: Temporal as any,
+            }),
+          );
+          assertEquals(decoded.length, 1);
+          assertEquals(decoded[0] instanceof Temporal.PlainDate, true);
+          assertEquals(decoded[0].toString(), "2024-01-15");
+
+          const depthError = await assertRejects(() =>
+            collectStream(
+              execStream(BASE, ["Graph", "ticks"], ["x"], {
+                codec: "web",
+                maxDepth: 2,
+              }),
+            ),
+          );
+          assertEquals(CodecErreur.get(depthError)?.code, "MaxDepthExceeded");
+        });
+        assertNoDiscoveryCalls(calls);
+      },
+    );
+  });
 });

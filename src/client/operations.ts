@@ -34,5 +34,5 @@ export async function* execStream<T = unknown>(
   options: TGPExecOptions = {},
 ): AsyncIterable<T> {
   const codec = resolveClientCodec(options);
-  yield* sendStream<T>(baseUrl, path, args, options.init, codec);
+  yield* sendStream<T>(baseUrl, path, args, options.init, codec, resolveGetMode(options));
 }
