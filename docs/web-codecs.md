@@ -34,3 +34,19 @@ The selected codec applies to endpoint payloads:
 - endpoint error payloads
 
 Discovery is always plain JSON and is not encoded by the codec.
+
+## Wire envelope
+
+Web Codec payloads are encoded as JSON objects with a required `json` field and an optional `meta` field:
+
+- `json` holds the JSON representation of the payload.
+- `meta` is omitted when no tagged values occur. When present, it contains `v: 1` and `values`, describing where tagged runtime values appear in `json`.
+
+For example, a `Date` is encoded as:
+
+```json
+{
+  "json": "2024-01-15T00:00:00.000Z",
+  "meta": { "v": 1, "values": ["date"] }
+}
+```
