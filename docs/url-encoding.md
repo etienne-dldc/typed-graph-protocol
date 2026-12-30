@@ -29,7 +29,7 @@ server with `"getSupport": "urlEncoded"` can accept:
 **Core:** [docs/specification.md](specification.md). **Companion:**
 [docs/codecs.md](codecs.md) defines the codec names `"json"` (default) and
 `"web"`. Normative language and data-model conventions follow
-[core data-model conventions](specification.md#data-model-conventions).
+[core §1](specification.md#12-data-model-conventions).
 
 ## 1. Scope and relationship to core
 
@@ -38,7 +38,7 @@ responses are JSON, so query/mutation requests must accept JSON; the package
 client sends `Accept: application/json` by default. Streams use SSE and require
 `Accept: text/event-stream`. Core discovery is `{ protocolVersion: 1, api }` and
 does not require `codec` or `getSupport`
-([core HTTP requests, headers, and arguments](specification.md#http-requests-headers-and-arguments)).
+([core §6.2](specification.md#62-requests-headers-and-arguments)).
 
 This extension adds optional `getSupport` (§2):
 
@@ -61,9 +61,9 @@ plain JSON or optional `"web"`), endpoint types, API tree shape, results, stream
 encoding or codec-aware errors. This extension only adds `getSupport`, GET URL
 modes, GET URL-size limits and their errors.
 
-Endpoint types come from `ApiEndpoint.type` ([core API tree](specification.md#api-tree),
-[endpoint types](specification.md#endpoint-types),
-[discovery](specification.md#discovery)). `query` and `stream` are read endpoints
+Endpoint types come from `ApiEndpoint.type` ([core §3](specification.md#3-describing-an-api-with-the-typed-graph),
+[§4](specification.md#4-endpoints-and-transport-rules),
+[§5](specification.md#5-discovery)). `query` and `stream` are read endpoints
 eligible for `getSupport`; `mutation` is a write and is always `POST`-only. A
 combined discovery document may look like
 `{ protocolVersion, getSupport, codec, api }`. Core-only servers emit only
@@ -115,7 +115,7 @@ endpoints (`query` and `stream`):
   A server implementing both companions may emit the combined shape above.
 - Validation order is `protocolVersion`, then `codec` when present, then
   `getSupport` when present, then `api`
-  ([core discovery validation](specification.md#validating-discovery-on-the-client)).
+  ([core §5.3](specification.md#53-validating-discovery-on-the-client)).
   `getSupport` does not apply to discovery requests themselves.
 - Direct callers configure GET mode out of band with the npm package's
   `TGPExecOptions.getMode?: TGPGetMode` (default `"never"`). The discovery field
@@ -174,7 +174,7 @@ parsed value **MUST** be the arguments array with no transform. With `"web"`
 active, the server applies `codec.decode` and requires the result to be an
 array. For `stream` GET requests, the response after argument decoding is still
 SSE; argument failures follow the core stream error rules
-([core error wording and check order](specification.md#error-wording-and-check-order)). In the web
+([core §4.3](specification.md#43-error-wording-and-check-order)). In the web
 example above, AQF yields `{"json":["foo",123]}` and decode yields `["foo",123]`.
 
 ## 4. AQF query syntax
@@ -376,7 +376,7 @@ Stream requests (`GET` or `POST`) always require
 `Accept: text/event-stream`. A missing streaming `Accept` returns `406`
 `Stream endpoints must be called with Accept: text/event-stream`.
 
-Check order follows [core error wording and check order](specification.md#error-wording-and-check-order).
+Check order follows [core §4.3](specification.md#43-error-wording-and-check-order).
 For `stream`, the method is checked before streaming, so in `"never"`/absent
 mode a `GET` stream returns `405`; in GET-capable modes a method-allowed stream
 with the wrong `Accept` returns `406`. Endpoint-type checks run before argument
@@ -434,14 +434,14 @@ defaults maximizes interoperability. Comparisons are strict greater-than (`>`).
   a stringify error that makes the client self-check fall back to `POST`.
 
 Server processing order follows
-[core server processing order](specification.md#server-processing-order). The GET branch for
+[core §6.5](specification.md#65-server-processing-order). The GET branch for
 `query` and `stream` checks the URL limit, then mode-specific handling
 (`emptyOnly` empty query or `urlEncoded` AQF parse/decode/array check), before
 execution. GET argument failures return `400` JSON for `query` and become SSE
 `200` `error` events for `stream`, while pre-stream `405`/`406`/`413`/`414`
 errors remain JSON with their HTTP status. `POST` requests ignore the URL query
 string for arguments
-([core limits and request sizes](specification.md#limits-and-request-sizes)).
+([core §6.8](specification.md#68-limits-and-request-sizes)).
 
 ## 7. URL encoding conformance
 
