@@ -182,6 +182,8 @@ The main purpose of endpoint type is to instruct clients on how to interact with
 - **Mutation endpoints** must be called using POST.
 - **Stream endpoints** must be called using the SSE (Server-Sent Events) protocol (GET or POST).
 
+Stream responses use `Content-Type: text/event-stream` with Server-Sent Events framing. Each streamed item is sent as a `message` event whose `data` is the JSON-encoded item.
+
 ## Endpoint and Namespace Naming
 
 Namespace and endpoint names, and therefore derived path segments, **MUST** be non-empty and match `^[A-Za-z0-9_-~]+$`. Dots, slashes, spaces, percent signs, non-ASCII characters and all other characters are forbidden. A graph with an invalid namespace or endpoint name is invalid, and implementations **MUST** reject it while parsing or building the graph. `.` is
