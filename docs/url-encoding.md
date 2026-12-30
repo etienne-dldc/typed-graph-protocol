@@ -45,7 +45,7 @@ Normative language and data-model conventions follow
 ## 2. Discovery field: get
 
 This specification defines optional top-level `get?: TGPGetMode` from
-[core §3](specification.md#3-typed-graph-model) (`TGPGetMode` is
+[`src/discovery.ts`](../src/discovery.ts) (`TGPGetMode` is
 `"never" | "emptyOnly" | "urlEncoded"`), advertising query GET capability:
 
 ```json
@@ -100,12 +100,14 @@ AQF( codec.encode(args) )   when a codec is active (advertised or configured)
 AQF( args )                 in plain-JSON base mode (no codec)
 ```
 
-The value is never an object containing `path`. For args `["foo", 123]`:
+The query value is the arguments value itself (the plain arguments array or its
+active-codec encoding); the endpoint path travels in the URL. For args
+`["foo", 123]`:
 
 1. **Plain-JSON base:** AQF `(foo,123)` → `GET /api/Graph.aQuery?(foo,123)`.
 2. **`web` codec:** `codec.encode(["foo",123])` =
-   `{"json":["foo",123]}` (no `meta`), AQF `(json:(foo,123))` →
-   `GET /api/Graph.aQuery?(json:(foo,123))`.
+   `{"json":["foo",123]}`; `meta` appears only when tagged values occur. AQF
+   `(json:(foo,123))` → `GET /api/Graph.aQuery?(json:(foo,123))`.
 
 The server parses the query with AQF: base mode requires the parsed value to be
 an array; with active codec it applies `codec.decode` and requires the result

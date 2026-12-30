@@ -7,9 +7,19 @@ import type {
   TGPDiscoveryOptions as RootTGPDiscoveryOptions,
   TGPExecOptions as RootTGPExecOptions,
   TGPGetMode,
+  TWebEnvelope as RootTWebEnvelope,
+  TWebMetaNode as RootTWebMetaNode,
+  TWebMetaValues as RootTWebMetaValues,
 } from "typed-graph-protocol";
 import * as webCodecSubpath from "typed-graph-protocol/codec/web";
-import { webCodecDecode, webCodecEncode, CodecErreur } from "typed-graph-protocol/codec/web";
+import {
+  webCodecDecode,
+  webCodecEncode,
+  CodecErreur,
+  type TWebEnvelope,
+  type TWebMetaNode,
+  type TWebMetaValues,
+} from "typed-graph-protocol/codec/web";
 import * as discoverySubpath from "typed-graph-protocol/discovery";
 import type { TGPGetMode as DiscoveryGetMode } from "typed-graph-protocol/discovery";
 import * as clientSubpath from "typed-graph-protocol/client";
@@ -143,6 +153,16 @@ describe("package hygiene", () => {
     assertEquals(clientDiscoveryOptions.init?.method, "GET");
     assertEquals(clientExecOptions.codec, "web");
     assertEquals(clientExecOptions.getMode, "urlEncoded");
+    const rootMetaNode: RootTWebMetaNode = ["date"];
+    const metaNode: TWebMetaNode = rootMetaNode;
+    const nestedNode: TWebMetaNode = ["date", { value: ["bigint"] }];
+    const rootMetaValues: RootTWebMetaValues = { a: metaNode, b: nestedNode };
+    const metaValues: TWebMetaValues = rootMetaValues;
+    const rootEnvelope: RootTWebEnvelope = { json: null, meta: { v: 1, values: metaValues } };
+    const envelope: TWebEnvelope = rootEnvelope;
+    const roundTripEnvelope: RootTWebEnvelope = envelope;
+    assertEquals(roundTripEnvelope.meta?.v, 1);
+    assertEquals(roundTripEnvelope.meta?.values, metaValues);
     assertEquals(root.stringifyJsonURL, stringifyJsonURL);
     assertEquals(root.parseJsonURL, parseJsonURL);
     assertEquals(root.tryBuildGetUrl, tryBuildGetUrl);

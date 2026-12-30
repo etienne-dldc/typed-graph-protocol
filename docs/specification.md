@@ -28,13 +28,21 @@ requirements unless normative text says so.
 ### 1.2 Data model conventions
 
 - JSON follows RFC 8259. Objects are unordered maps; examples may choose an
-  order. TypeScript in this document describes JSON shapes structurally;
-  implementations need not be written in TypeScript.
+  order. Normative TypeScript definitions live in the linked source files as
+  structural JSON shapes; implementations need not be written in TypeScript.
 - Optional properties (`?`) **SHOULD** be omitted in JSON; readers **MUST**
   treat a missing optional member as absent. `comment` is human-readable
   implementation-defined documentation; only `comment?: string` is wire-level.
-- A **path** is a derived array of node names starting with an entry name,
-  e.g. `["Graph", "todos", "list"]`. Nodes do not store a path field.
+- Namespace and endpoint `name` values **MUST** be non-empty and match
+  `^[A-Za-z0-9_-~]+$`: ASCII letters, digits, underscore (`_`), hyphen (`-`) and
+  tilde (`~`) (RFC 3986 unreserved characters minus `.`, with `/` also
+  forbidden). Dot (`.`), slash (`/`), spaces, percent signs (`%`), non-ASCII
+  characters and all other characters are forbidden. A graph containing any
+  invalid namespace or endpoint name is invalid.
+- A **path** is derived by walking the tree and concatenating `name` values
+  from an entry namespace through descendants, e.g.
+  `["Graph", "todos", "list"]`. Each path segment is a namespace/endpoint
+  `name` and obeys the name charset above.
 - Body limits are UTF-8 bytes. URL limits and GET encoding are defined in the
   [URL encoding specification](url-encoding.md). Unless stated otherwise, a
   "non-empty string" contains at least one non-whitespace character.
@@ -53,7 +61,7 @@ requirements unless normative text says so.
 | **Discovery document** | Plain JSON `{ protocolVersion: 1, api }` returned at the API base URL, plus optional companion fields `codec` and/or `get`. |
 | **Codec / Web codec** | Optional [codec](codecs.md) transform pair; v1 defines only the optional `"web"` codec. |
 | **AQF** | JSONURL AQF mode used by the optional [URL encoding specification](url-encoding.md). |
-| **Builtin** | Schema-level leaf `{ kind: "builtin", name, params }`, not wire metadata. |
+| **Builtin** | Schema-level leaf `{ kind: "builtin", name, params }` for validation/schema vocabulary; wire encoding comes from the active encoding. |
 | **Standard builtins** | `Date`, `BigInt`, `URL`, `RegExp` and eight `Temporal.*` names (§7). |
 | **SSE** | WHATWG Server-Sent Events (`text/event-stream`). |
 
@@ -85,176 +93,47 @@ requirements unless normative text says so.
 
 ## 3. Typed graph model
 
-The following TypeScript mirrors `src/discovery.ts` and is the normative shape
-for discovery and API tree values:
-
-```ts
-export const TGP_PROTOCOL_VERSION = 1;
-
-export type TGPCodecName = "web";
-
-export type TGPGetMode = "never" | "emptyOnly" | "urlEncoded";
-
-export type ApiPrimitiveTypeName = "string" | "number" | "boolean";
-
-export interface ApiPrimitiveType {
-  kind: "primitive";
-  type: ApiPrimitiveTypeName;
-}
-
-export interface ApiLiteralType {
-  kind: "literal";
-  value: string | number | boolean | null;
-}
-
-export interface ApiArrayType {
-  kind: "array";
-  items: ApiType;
-}
-
-export interface ApiNullableType {
-  kind: "nullable";
-  type: ApiType;
-}
-
-export interface ApiUnionType {
-  kind: "union";
-  types: ApiType[];
-}
-
-export interface ApiObjectType {
-  kind: "object";
-  properties: ApiObjectProperty[];
-}
-
-export interface ApiRefType {
-  kind: "ref";
-  name: string;
-  params: ApiType[];
-}
-
-export interface ApiBuiltinType {
-  kind: "builtin";
-  name: string;
-  params: ApiType[];
-}
-
-export interface ApiFunctionType {
-  kind: "function";
-  arguments: ApiArgument[];
-  returns: ApiType;
-}
-
-export type ApiType =
-  | ApiPrimitiveType
-  | ApiLiteralType
-  | ApiArrayType
-  | ApiNullableType
-  | ApiUnionType
-  | ApiObjectType
-  | ApiRefType
-  | ApiBuiltinType
-  | ApiFunctionType;
-
-export interface ApiObjectProperty {
-  name: string;
-  type: ApiType;
-  optional: boolean;
-  comment?: string;
-}
-
-export interface ApiArgument {
-  name: string;
-  type: ApiType;
-  optional: boolean;
-  comment?: string;
-}
-
-export type ApiEndpointType = "query" | "mutation" | "stream";
-
-export interface ApiNamespace {
-  kind: "namespace";
-  name: string;
-  comment?: string;
-  children: ApiNode[];
-}
-
-export interface ApiEndpoint {
-  kind: "endpoint";
-  type: ApiEndpointType;
-  name: string;
-  comment?: string;
-  arguments: ApiArgument[];
-  returns: ApiType;
-}
-
-export type ApiNode = ApiNamespace | ApiEndpoint;
-
-export interface ApiTypeDeclaration {
-  name: string;
-  kind: "interface" | "alias";
-  parameters: string[];
-  comment?: string;
-  properties?: ApiObjectProperty[];
-  type?: ApiType;
-}
-
-export interface ApiTree {
-  entries: ApiNamespace[];
-  types: ApiTypeDeclaration[];
-}
-
-export interface DiscoveryV1 {
-  protocolVersion: 1;
-  api: ApiTree;
-  /**
-   * Optional codec advertisement from the codec extension. When absent, the
-   * base protocol uses plain JSON values without a named codec.
-   */
-  codec?: TGPCodecName;
-  /**
-   * Optional GET support advertisement for query endpoints. When absent,
-   * clients treat it as `"never"`.
-   */
-  get?: TGPGetMode;
-}
-
-export type TGPDiscovery = DiscoveryV1;
-```
+Discovery and API tree types and constants are defined normatively in
+[`src/discovery.ts`](../src/discovery.ts), the single source of truth for
+`TGP_PROTOCOL_VERSION`, `TGPCodecName`, `TGPGetMode`, all `Api*` types,
+`DiscoveryV1` and `TGPDiscovery`.
 
 Rules TypeScript cannot express:
 
 - `ApiTree.entries` and every `children` array preserve implementation order;
-  clients **MUST NOT** rely on that order for lookup. Nodes have **no stored
-  full path**: a node's endpoint/namespace path is derived by walking the tree
-  from the root namespace through descendants and concatenating `name`. For
-  example `Graph -> todos -> list` yields `["Graph", "todos", "list"]`
-  (intermediate paths `["Graph"]` and `["Graph", "todos"]`). Clients locate
-  nodes by traversing `children` by `name` and accumulating the path.
-- Namespace and endpoint names, and therefore derived path segments, **MUST
-  NOT** contain `.` (U+002E), reserved as the endpoint URL separator (§6.1). A
-  graph with a dot in any namespace or endpoint name is invalid and
-  implementations **MUST** reject it when parsing or building the graph.
+  clients **MUST NOT** rely on that order for lookup. A node's
+  endpoint/namespace path is derived by walking the tree from the root namespace
+  through descendants and concatenating `name` values. For example
+  `Graph -> todos -> list` yields `["Graph", "todos", "list"]` (intermediate
+  paths `["Graph"]` and `["Graph", "todos"]`). Clients locate nodes by
+  traversing `children` by `name` and accumulating path segments.
+- Namespace and endpoint names, and therefore derived path segments, **MUST**
+  be non-empty and match `^[A-Za-z0-9_-~]+$` (ASCII letters, digits, `_`, `-`,
+  `~`; RFC 3986 unreserved characters minus `.`, with `/` forbidden). Dot (`.`),
+  slash (`/`), spaces, percent signs (`%`), non-ASCII characters and all other
+  characters are forbidden. A graph with an invalid namespace or endpoint name
+  is invalid and implementations **MUST** reject it when parsing or building the
+  graph. Dot is reserved as the endpoint URL separator (§6.1).
 - `ApiEndpoint.type` is fixed to `ApiEndpointType` in v1; missing or other
   values make the endpoint non-conforming (§4.3). `returns` is the plain
   declared `ApiType`: result type for query/mutation, or each streamed item's
-  type for stream (not `AsyncIterable`; client iteration is implementation
-  specific). No `{ data }` wrapper is added.
+  type for stream. The result or streamed item value is the declared `ApiType`
+  directly; client async iteration is implementation specific.
 - `ApiLiteralType` represents `null` as `{ kind: "literal", value: null }`.
   `ApiNullableType` means `type` or `null`; the reference extractor wraps a
   sole non-null union member directly or wraps the remaining `union`.
   `union.types` order is preserved. `ref.params` and `builtin.params` hold
   positional generic arguments (`[]` when none); references resolve against
-  `ApiTree.types`. A registered builtin reference is emitted as `builtin`, not
-  `ref`. Function types may appear in declared type properties; endpoints in
-  `entries` are always `ApiEndpoint` nodes, never `function` nodes.
+  `ApiTree.types`. Registered builtin references are emitted as `builtin`;
+  `ref` identifies declared type references. Function types may appear in
+  declared type properties; endpoints in `entries` use `ApiEndpoint` nodes.
 - `ApiTypeDeclaration.parameters` lists generic names in positional order
   (`[]` when non-generic). `kind: "interface"` carries `properties`;
   `kind: "alias"` carries `type`. `ApiTree.types` contains all top-level
   declarations in the source model, including unreachable ones. Builtins are
-  embedded in `ApiType` nodes and have no separate registry.
-- Builtins are schema vocabulary (§7); their wire representation depends on the
-  active encoding, not on the builtin node.
+  embedded in `ApiType` nodes wherever referenced.
+- Builtins are schema vocabulary (§7); their wire representation is determined
+  by the active encoding.
 - **Reference implementation extraction:** walking `entries` resolves aliases
   and generic arguments to concrete interfaces/objects; function properties
   become endpoints, object/interface properties become child namespaces, and
@@ -262,7 +141,7 @@ Rules TypeScript cannot express:
   `types`. An interface already on the current namespace ancestry becomes an
   empty namespace to stop recursion. Entries not resolving to an
   interface/object are rejected by the extractor. These are implementation
-  details, not extra `ApiTree` fields.
+  details; the normative `ApiTree` shape is defined by `src/discovery.ts`.
 
 Minimal API tree example (derived path `["Graph", "todos", "list"]`):
 
@@ -384,10 +263,11 @@ URL).
 
 - Only exact `GET` is allowed. Other methods on discovery **MUST** return `405`
   with `Allow: GET` and plain JSON body (reference:
-  `{ "message": "TGP discovery endpoint only accepts GET requests" }`); it is
-  never codec-wrapped.
-- Success is `200`, `Content-Type: application/json`, with the discovery
-  document as the entire body: no codec envelope, AQF or endpoint path.
+  `{ "message": "TGP discovery endpoint only accepts GET requests" }`).
+  Discovery responses use plain JSON independent of the endpoint codec.
+- Success is `200`, `Content-Type: application/json`, with the plain JSON
+  discovery document as the entire body. Endpoint codecs, AQF and endpoint
+  paths apply to endpoint requests and responses.
 - Discovery is always plain JSON independent of any endpoint codec, and a
   client **MUST** be able to inspect top-level fields and validate/select a
   `codec` or `get` without decoding endpoint values. Discovery bypasses
@@ -395,8 +275,8 @@ URL).
 
 ### 5.2 Document shape
 
-The normative discovery type is `DiscoveryV1`/`TGPDiscovery` in §3. Minimal
-core discovery:
+The normative discovery type is `DiscoveryV1`/`TGPDiscovery` in
+[`src/discovery.ts`](../src/discovery.ts). Minimal core discovery:
 
 ```json
 {
@@ -410,8 +290,9 @@ core discovery:
 - `api` **MUST** be an `ApiTree` object with array members `entries` and
   `types`.
 - Core discovery is minimal: a core-only server **MUST** emit only
-  `protocolVersion` and `api`. No codec implementation, tag list, builtins
-  registry, endpoint-type map, package version or other metadata is included.
+  `protocolVersion` and `api`. Discovery carries the API graph plus optional
+  companion fields; codec details, tags, endpoint-type vocabulary, builtins
+  vocabulary and protocol framing are fixed by the protocol version.
 - Companion fields: [Codec specification](codecs.md) adds optional
   `codec: "web"`; [URL encoding specification](url-encoding.md#2-discovery-field-get)
   adds optional `get: "never" | "emptyOnly" | "urlEncoded"` (absent means
@@ -493,20 +374,27 @@ where segments are the derived path segments in order (e.g.
 `["Graph", "users", "byId"]` → `/api/Graph.users.byId`).
 
 - Each segment **MUST** be URL-path-component encoded (reference uses
-  `encodeURIComponent`) and joined with literal `.`. The client strips a
-  trailing `/` from the API base URL pathname before appending `/` and the
-  encoded path. Arguments are not in the path.
+  `encodeURIComponent`) and joined with literal `.`. Valid names use only the
+  permitted unreserved characters (letters, digits, `_`, `-`, `~`), so
+  `encodeURIComponent` leaves them unchanged and they need no escaping;
+  transport still applies path-component encoding/decoding. The client strips a
+  trailing `/` from the API base URL
+  pathname before appending `/` and the encoded path. Arguments travel in the
+  request body or in the optional GET query per the URL encoding extension.
 - The server strips configured `basePath` when pathname equals it or starts
   with it + `/` (normalizing leading/trailing slashes), strips leading `/`,
   splits on `.` and percent-decodes each segment. Empty remainder yields path
   `[]` (the base URL itself is discovery in core). Empty segments, trailing
   slashes and duplicate separators are not special endpoint aliases.
-- Namespace/endpoint names and derived path segments **MUST NOT** contain `.`;
-  such graphs are invalid and fail at graph parse/build time (§3.2). No dot
-  escaping is defined.
+- Namespace and endpoint names, and therefore derived path segments, **MUST**
+  be non-empty and match `^[A-Za-z0-9_-~]+$` (ASCII letters, digits, `_`, `-`,
+  `~`; RFC 3986 unreserved characters minus `.`, with `/` forbidden). Dot (`.`),
+  slash (`/`), spaces, percent signs (`%`), non-ASCII characters and all other
+  characters are forbidden; graphs with invalid names fail at graph parse/build
+  time (§1.2, §3). The endpoint URL separator is a literal `.`.
 
 Examples: `["Graph","todos","list"]` → `/api/Graph.todos.list`;
-`["Graph","hello world"]` → `/api/Graph.hello%20world`.
+`["Graph","todos","by_id~2"]` → `/api/Graph.todos.by_id~2`.
 
 ### 6.2 Base request summary
 
@@ -523,9 +411,9 @@ Examples: `["Graph","todos","list"]` → `/api/Graph.todos.list`;
   never fetch discovery. GET behavior and limits are in the
   [URL encoding specification](url-encoding.md).
 - **Arguments are positional:** `args` is a JSON array in endpoint argument
-  order. Body is the array serialized as JSON in base mode or
-  `JSON.stringify(codec.encode(args))` with an active codec; never
-  `{ path, args }` (the path is in the URL). Clients **MUST** send `POST` JSON
+  order. The request body contains the positional arguments array serialized as
+  JSON in base mode or `JSON.stringify(codec.encode(args))` with an active
+  codec; the endpoint path travels in the URL. Clients **MUST** send `POST` JSON
   text with `Content-Type: application/json` unless deliberately overridden.
 - **POST body parsing:** server reads UTF-8 text, parses JSON (malformed →
   `400`/`InvalidJson` or SSE error event), applies `codec.decode` when active
@@ -544,9 +432,9 @@ Query/mutation success is `200` with `Content-Type: application/json` and body
 JSON text of the result: base `JSON.stringify(result)` or
 `JSON.stringify(codec.encode(result))` when active. If JavaScript serialization
 yields `undefined`, the reference server sends `null`. Encoding/serialization
-failure maps to `500` (§6.8). There is no extra envelope beyond active encoding
-(base value `42` is `42`). Reference server sets no explicit caching headers on
-endpoint responses.
+failure maps to `500` (§6.8). The response body is the result value under the
+active encoding (base value `42` is `42`). Reference server sets no explicit
+caching headers on endpoint responses.
 
 ### 6.4 SSE streaming responses
 
@@ -642,23 +530,21 @@ Comparison is strict greater-than (`>`). GET/AQF limits are in the
 
 ### 6.8 Error payload shape and base encoding
 
-```ts
-interface ErrorPayload {
-  message: string;
-  code?: string;
-}
-```
+Error payloads follow `TErrorPayload` in
+[`src/internal/transport-errors.ts`](../src/internal/transport-errors.ts): a
+required human-readable `message` string and an optional string `code`.
 
 `message` is required human-readable text. `code` is included only when a
 non-empty string code is available (`CodecErreur.code`, or an error object's
-non-empty string `code`). Only these members are serialized; codec `tag`/`path`
-are not separate wire fields (text may appear in `message`). Error responses
-use `Content-Type: application/json` unless already streaming, where an SSE
-`error` event carries the same payload. Base encoding serializes
-`JSON.stringify(payload)`; on failure server falls back to
+non-empty string `code`). Serialized error payloads contain `message` and
+optional `code`; codec `tag`/`path` details appear inside `message` when
+present. Error responses use `Content-Type: application/json` unless already
+streaming, where an SSE `error` event carries the same payload. Base encoding
+serializes `JSON.stringify(payload)`; on failure server falls back to
 `{"message":"Internal server error"}` preserving HTTP status. With an active
 codec, use safe codec-aware encoding ([Codec specification](codecs.md#6-codec-aware-errors)).
-Discovery errors are plain JSON and never use endpoint error encoding.
+Discovery errors use plain JSON; endpoint error encoding applies to endpoint
+errors.
 
 Client handling of non-2xx endpoint responses (base semantics): read response
 text and attempt `JSON.parse` (on failure body is raw text, message
@@ -682,15 +568,14 @@ according to `get` mode.
 
 ## 7. Builtins and schema values
 
-### 7.1 Builtins are schema vocabulary, not wire metadata
+### 7.1 Builtins as schema vocabulary
 
-A builtin appears in `ApiTree` only as an `ApiBuiltinType` node
+A builtin appears in `ApiTree` as an `ApiBuiltinType` node
 `{ kind: "builtin", name, params }`, with generic arguments in `params` (e.g.
-one positional `ref` type). Builtins are validation/schema-only: they carry no
-serialization rule, endpoint-type metadata, codec tag or wire representation.
-Endpoint type is on `ApiEndpoint.type`, not `returns` or builtin name. There is
-no separate `builtins` registry; builtins appear embedded in `ApiType` nodes
-where referenced, while `types` contains only declared interfaces/aliases.
+one positional `ref` type). Builtins serve validation and schema description;
+wire encoding is determined by the active encoding, and endpoint type is
+declared on `ApiEndpoint.type`. Builtins appear embedded in `ApiType` nodes
+where referenced, while `types` contains declared interfaces and aliases.
 
 ### 7.2 Standard builtins
 
@@ -714,9 +599,10 @@ The [Codec specification](codecs.md#7-builtin-wire-representation) defines
 ### 7.3 Custom builtins and value representability
 
 Schemas may add/override/remove builtins for validation in the reference
-implementation, but a builtin never extends the wire protocol or defines
-serialization. A custom builtin is a schema leaf; clients may treat unknown
-names as valid transport leaves based on their own knowledge. Values **MUST**
+implementation; builtins define schema vocabulary only, while wire behavior is
+determined by the active encoding. A custom builtin is a schema leaf; clients
+may treat unknown names as valid transport leaves based on their own knowledge.
+Values **MUST**
 be representable by the active encoding:
 
 - Plain-JSON base follows ordinary JSON serialization: non-JSON values can lose
@@ -726,8 +612,8 @@ be representable by the active encoding:
   runtime types; unsupported values throw `CodecErreur`, surfaced as `500` or a
   stream error event ([codec spec §5](codecs.md#5-web-strict-codec)).
 
-The wire vocabulary is plain JSON or codecs, not builtins; a builtin name such
-as `Point` does not define a wire tag. Non-standard custom wire types/tags are
+The wire vocabulary is plain JSON or codecs, while builtin names such as
+`Point` identify schema vocabulary only. Non-standard custom wire types/tags are
 outside v1. Servers remain authoritative for schema validation (the reference
 validates arguments and, by default, resolved outputs).
 
@@ -745,10 +631,10 @@ validates arguments and, by default, resolved outputs).
 - V1 core fixes the minimal discovery document (`protocolVersion`, `api`),
   endpoint types, HTTP/SSE framing and builtin vocabulary. Companions fix their
   optional additions/tokens: `codec` only `"web"`, tags/errors; `get`, AQF
-  tokens and GET encoding. Discovery advertises only the graph plus optional
-  `codec`/`get`, not package versions. Clients **MUST** accept unknown
-  top-level fields (§5.2); servers **MUST NOT** rely on extras outside
-  implemented companions.
+  tokens and GET encoding. Discovery advertises the graph plus optional
+  `codec`/`get`; package versions and other metadata remain outside discovery.
+  Clients **MUST** accept unknown top-level fields (§5.2); servers **MUST NOT**
+  rely on extras outside implemented companions.
 
 ### 8.2 Minimal discovery and optional caching
 
@@ -774,9 +660,12 @@ A conforming core server:
   fields; companion fields follow their specs.
 - **MUST** reject non-`GET` discovery with `405`, `Allow: GET` and plain JSON;
   discovery **MUST NOT** be codec-wrapped.
-- **MUST** address/decode endpoints via base path + dot-joined percent-encoded
-  segments and **MUST** reject graphs with `.` in namespace/endpoint names
-  (derived path segments) at parse/build time.
+- **MUST** address/decode endpoints via base path + dot-joined path-component
+  encoded segments and **MUST** reject graphs whose namespace or endpoint names
+  (derived path segments) are not non-empty or do not match
+  `^[A-Za-z0-9_-~]+$`. Dot (`.`), slash (`/`), spaces, percent signs (`%`),
+  non-ASCII characters and all other characters are forbidden; valid names need
+  no escaping.
 - **MUST** expose only valid `ApiEndpoint` nodes with `type` `"query"`,
   `"mutation"` or `"stream"` and enforce base transport: query/mutation JSON
   POST, stream POST SSE with `Accept: text/event-stream`; violations `405`/`406`
@@ -817,8 +706,8 @@ A conforming core client:
   POST with `Accept: text/event-stream`. `execQuery`/`execMutation`/`execStream`
   select call form explicitly; clients **MUST NOT** infer type from `returns`,
   builtin names or request shape.
-- **MUST** send JSON request bodies containing arguments array (plain or active
-  codec, never `{path,args}`) with `Content-Type: application/json`, parse JSON
+- **MUST** send JSON request bodies containing the positional arguments array
+  (plain or active codec) with `Content-Type: application/json`, parse JSON
   responses and parse SSE per WHATWG (default/`event: message` items; `error`
   events as errors).
 - **MUST** handle HTTP errors extracting `{ message, code? }` from JSON with

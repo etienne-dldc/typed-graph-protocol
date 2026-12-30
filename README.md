@@ -43,10 +43,10 @@ describe current `@dldc/ts-api` behavior rather than guarantees.
 
 | Piece | Role |
 | --- | --- |
-| **API tree** (`ApiTree`) | JSON description of root namespaces, nested namespaces, endpoints, arguments, result types and named declarations. Nodes have no stored path; paths are derived from names while traversing. |
+| **API tree** (`ApiTree`) | JSON description of root namespaces, nested namespaces, endpoints, arguments, result types and named declarations. Node paths are derived by walking the tree and concatenating `name` values; clients traverse `children` by `name` to accumulate path segments. Namespace and endpoint names are non-empty and match `^[A-Za-z0-9_-~]+$` (ASCII letters, digits, `_`, `-`, `~`). |
 | **Discovery** | Plain JSON `GET <apiBaseUrl>` returning `{ protocolVersion: 1, api }`. Core-only servers emit only those fields; companions optionally add `codec: "web"` and/or `get` (combined `{ protocolVersion, get, codec, api }`). |
 | **Endpoint** | `ApiEndpoint` with `type: "query" | "mutation" | "stream"`; `returns` is the result type or streamed item type. |
-| **Transport** | `<apiBaseUrl>/<segment>.<segment>...`; query/mutation JSON, stream SSE; arguments are a positional JSON array, never `{ path, args }`. |
+| **Transport** | `<apiBaseUrl>/<segment>.<segment>...`; query/mutation JSON, stream SSE; arguments are a positional JSON array sent in the body and the endpoint path travels in the URL. |
 | **Extensions** | Codec transforms endpoint arguments/results/stream items/errors; `get` modes widen query endpoints to GET as specified. Mutations/streams stay POST. |
 
 Discovery is optional for calls: a client can use known path/call form plus
@@ -105,10 +105,12 @@ POST. See [URL encoding §2](docs/url-encoding.md#2-discovery-field-get) and
 
 ## Documentation
 
-- [Core specification](docs/specification.md): normative discovery/API tree
-  TypeScript, transport, SSE, errors/limits, builtins and conformance.
-- [Codec specification](docs/codecs.md): `web` codec TypeScript contract,
-  plain-JSON base, seven tags, errors and conformance.
+- [Core specification](docs/specification.md): discovery/API tree rules with
+  types in [`src/discovery.ts`](src/discovery.ts), transport, SSE,
+  errors/limits, builtins and conformance.
+- [Codec specification](docs/codecs.md): `web` codec rules with contract and
+  types linked to source files, plain-JSON base, seven tags, errors and
+  conformance.
 - [URL encoding specification](docs/url-encoding.md): `get` modes, AQF rules,
   client self-check/fallback and server limits.
 

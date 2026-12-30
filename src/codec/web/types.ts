@@ -14,6 +14,20 @@ export type TWebTagName =
   | "temporal"
   | "undefined";
 
+export type TWebMetaNode =
+  | [name: TWebTagName]
+  | [name: TWebTagName, children: Record<string, TWebMetaNode>];
+
+export type TWebMetaValues = TWebMetaNode | Record<string, TWebMetaNode>;
+
+export interface TWebEnvelope {
+  json: unknown; // strictly JSON-safe
+  meta?: {
+    v: 1;
+    values?: TWebMetaValues;
+  };
+}
+
 export interface TWebCodecOptions {
   temporal?: TTemporalNamespace;
   maxDepth?: number;

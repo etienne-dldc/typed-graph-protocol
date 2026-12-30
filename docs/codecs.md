@@ -33,16 +33,17 @@ security remain core-defined.
 ### 2.1 Optional `codec` discovery field
 
 When implemented by a server, this extension adds one optional top-level field:
-`codec: "web"` (`TGPCodecName` in [core §3](specification.md#3-typed-graph-model)).
+`codec: "web"` (`TGPCodecName` in
+[`src/discovery.ts`](../src/discovery.ts)).
 It names the endpoint codec for requests, responses, streams and codec-aware
 errors; it does not apply to discovery. Missing `codec` means core plain-JSON
 base. If present, non-string or whitespace-only/empty values are rejected with
 `Invalid TGP discovery document: codec must be a non-empty string`, and any
 string other than `"web"` (including `"json"`) is rejected with
 `Unsupported codec "<name>" (expected "web")`. Servers **MUST NOT** advertise
-another name in v1. Discovery remains minimal: no codec implementation, tag
-list, builtins registry, endpoint-type map or package version is included;
-`"web"` and its seven tags are fixed by the protocol version.
+another name in v1. Discovery carries the API graph plus optional `codec`/`get`;
+`"web"` and its seven tags, endpoint types and builtins vocabulary are fixed by
+the protocol version.
 
 ### 2.2 Discovery validation and codec selection
 
@@ -82,115 +83,19 @@ core-only server has no codec configuration and emits discovery without
 
 ### 3.1 Codec interface and the web codec name
 
-The codec contract and public web codec API are defined by this TypeScript,
-mirroring `src/codec/web/types.ts` and `src/codec/web/index.ts`:
+The codec contract and web codec public API are defined normatively in source
+files (the single source of truth):
 
-```ts
-export interface TCodec {
-  encode(value: unknown): unknown;
-  decode(value: unknown): unknown;
-}
-
-export type TWebTagName =
-  | "date"
-  | "bigint"
-  | "url"
-  | "regexp"
-  | "number"
-  | "temporal"
-  | "undefined";
-
-export const TEMPORAL_TYPE_NAMES = [
-  "Instant",
-  "ZonedDateTime",
-  "PlainDateTime",
-  "PlainDate",
-  "PlainTime",
-  "PlainYearMonth",
-  "PlainMonthDay",
-  "Duration",
-] as const;
-
-export type TTemporalTypeName = (typeof TEMPORAL_TYPE_NAMES)[number];
-
-export interface TTemporalConstructor {
-  from(value: string): unknown;
-}
-
-export type TTemporalNamespace = {
-  readonly [K in TTemporalTypeName]?: TTemporalConstructor | undefined;
-};
-
-export interface TWebCodecOptions {
-  temporal?: TTemporalNamespace;
-  maxDepth?: number;
-  maxNodes?: number;
-}
-
-export interface TBigIntPayload {
-  readonly negative: boolean;
-  readonly digits: string;
-}
-
-export interface TRegExpPayload {
-  readonly source: string;
-  readonly flags: string;
-}
-
-export type TSpecialNumberToken = "NaN" | "Infinity" | "-Infinity" | "NegZero";
-
-export interface TTemporalPayload {
-  readonly kind: TTemporalTypeName;
-  readonly value: string;
-}
-
-export type TCodecErrorCode =
-  | "InvalidJsonValue"
-  | "InvalidResult"
-  | "InvalidMetaPath"
-  | "CustomTypeNotFound"
-  | "InvalidCustomTypeValue"
-  | "InvalidSanitizedValue"
-  | "CycleDetected"
-  | "MaxDepthExceeded"
-  | "MaxNodesExceeded"
-  | "DuplicateCustomType"
-  | "InvalidCustomType"
-  | "UnsupportedCustomType"
-  | "TemporalUnavailable"
-  | "InvalidCodecOptions"
-  | "EncodeFailed"
-  | "DecodeFailed";
-
-export interface TCodecErreurData {
-  readonly code: TCodecErrorCode;
-  readonly tag?: string;
-  readonly path?: string;
-}
-
-export interface TCodecErrorInit extends TCodecErreurData {
-  readonly cause?: unknown;
-}
-
-export interface TReadonlyCodecErreurStore {
-  has(error: unknown): boolean;
-  get(error: unknown): TCodecErreurData | undefined;
-}
-
-export declare const CodecErreur: TReadonlyCodecErreurStore;
-export declare function createCodecError(
-  message: string,
-  init: TCodecErrorInit,
-): Error;
-export declare function webCodecEncode(
-  value: unknown,
-  options?: TWebCodecOptions,
-): unknown;
-export declare function webCodecDecode(
-  value: unknown,
-  options?: TWebCodecOptions,
-): unknown;
-```
+- [`src/codec/web/index.ts`](../src/codec/web/index.ts): public functions and
+  exports (`webCodecEncode`, `webCodecDecode`, `CodecErreur`,
+  `createCodecError`, and re-exported types).
+- [`src/codec/web/types.ts`](../src/codec/web/types.ts): `TCodec`,
+  `TWebTagName`, `TWebCodecOptions`, payload types and wire envelope types.
+- [`src/internal/codec-errors.ts`](../src/internal/codec-errors.ts): codec
+  error types/store and `createCodecError`.
+- [`src/internal/temporal.ts`](../src/internal/temporal.ts): Temporal types
+  (`TEMPORAL_TYPE_NAMES`, `TTemporalTypeName`, `TTemporalConstructor`,
+  `TTemporalNamespace`).
 
 `webCodecEncode` and `webCodecDecode` default `options` to `{}` (reference
 defaults `maxDepth = 128`, `maxNodes = 100_000`) and return/accept the JSON-safe
@@ -216,7 +121,7 @@ codec applies symmetrically to:
 - result values (query/mutation JSON body; each SSE `message` item);
 - SSE error data and non-streaming HTTP error payloads (codec-aware encoding
   with safe JSON fallback, §6);
-- never discovery itself (always plain JSON).
+- discovery itself, which is always plain JSON.
 
 With no active codec, none of these transformations apply; core plain-JSON base
 behavior is used instead.
@@ -224,10 +129,10 @@ behavior is used instead.
 ## 4. Plain-JSON base behavior
 
 Plain JSON is core base behavior when no codec is active (discovery omits
-`codec`, or direct call omits codec). TGP v1 defines no named `"json"` codec.
+`codec`, or a direct call omits codec). TGP v1 defines no named `"json"` codec.
 Arguments, results, stream items and error payloads use ordinary JSON
-serialization with standard `JSON.stringify`/`JSON.parse`: no separate
-encode/decode traversal, validation, cycle/depth/node layer or envelope.
+serialization with standard `JSON.stringify`/`JSON.parse`; encoding and decoding
+consist solely of those JSON operations.
 
 Consequences to account for:
 
@@ -255,25 +160,9 @@ strictly rejects unsupported values.
 
 ### 5.1 Envelope
 
-The wire value (and `webCodecDecode` input) is a JSON object:
-
-```ts
-export type TWebMetaNode =
-  | [name: TWebTagName]
-  | [name: TWebTagName, children: Record<string, TWebMetaNode>];
-
-export type TWebMetaValues =
-  | TWebMetaNode
-  | Record<string, TWebMetaNode>;
-
-export interface TWebEnvelope {
-  json: unknown; // strictly JSON-safe; see §5.2
-  meta?: {
-    v: 1;
-    values?: TWebMetaValues;
-  };
-}
-```
+The wire value (and `webCodecDecode` input) is a JSON object whose shape is
+defined by `TWebEnvelope` (with `TWebMetaNode` and `TWebMetaValues`) in
+[`src/codec/web/types.ts`](../src/codec/web/types.ts).
 
 - `json` **MUST** be strictly JSON-safe: `null`, string, boolean, finite number
   other than `-0`, dense arrays, plain objects whose enumerable values are
@@ -283,17 +172,18 @@ export interface TWebEnvelope {
   values looking like tag names are never misinterpreted because metadata lives
   outside `json`. When present, `meta.v` **MUST** be number `1` and
   `meta.values` carries annotations; canonical writers include both `values`
-  and `v: 1` (member order is not significant). `meta: {}` or a `meta` without
-  `values` is accepted by the reference reader as no metadata.
+  and `v: 1` (member order is not significant). The reference reader accepts
+  `meta: {}` or `meta` containing only `v: 1` as an empty annotation set.
 - `meta.values` shapes: a root metadata node `[tag]` or `[tag, children]`, or a
   plain object mapping relative paths from the root to metadata nodes, e.g.
   `{"at":["date"],"items.0":["undefined"]}`. Paths join object keys and numeric
   array indices with `.`; literal `.` and `\` in keys are escaped as `\.` and
   `\\`. A metadata node is `[typeName]` or `[typeName, children]` where
   `children` maps paths relative to that tagged value's payload. Standard v1
-  tags always emit `[tag]` with no children (children exist for non-standard
-  custom codec types only).
-- Plain values encode as `{ "json": ... }` with no `meta`. Example:
+  tags emit `[tag]`; child maps are reserved for non-standard custom codec
+  types.
+- Plain values encode as `{ "json": ... }`; `meta` appears only when tagged
+  values occur. Example:
   `new Date("2024-01-15T00:00:00.000Z")` →
   `{"json":"2024-01-15T00:00:00.000Z","meta":{"v":1,"values":["date"]}}`;
   `{ a: undefined, b: 1 }` →
@@ -351,8 +241,9 @@ decoder creates ordinary plain objects (`Object.prototype`).
 
 Tags are fixed by v1; their string names appear in metadata nodes. Object
 payloads (`bigint`, `regexp`, `temporal`) **MUST** be plain objects with exactly
-the listed keys and no extras. Non-tagged finite numbers other than `-0` are
-ordinary JSON numbers with no tag/meta.
+the listed keys. Non-tagged finite numbers other than `-0` appear as ordinary
+JSON numbers; tags and metadata apply only to the seven tagged values in the
+table.
 
 | Tag | Runtime value | `json` payload | Encode | Decode validation |
 | --- | --- | --- | --- | --- |
@@ -397,7 +288,8 @@ On encode, the web codec runs a guard and strict traversal:
   (standard web enables them). Non-JSON values at a root custom payload are
   `InvalidSanitizedValue` (custom codecs only). `Map`, `Set`, `Error`,
   functions, symbols and custom classes are rejected, never coerced.
-- Cycles during encode reject with `CycleDetected` (no tag/path).
+- Cycles during encode reject with `CycleDetected`; its structured error data
+  contains the code only.
 - On decode, the input `json` tree is strictly asserted JSON-safe before
   restoration: non-JSON runtime objects in `json` (including `Map`, `Set`,
   `Error`, `Date`, class instances, `undefined`, `NaN`, `-0`, bigint, symbol,
@@ -420,8 +312,9 @@ On encode, the web codec runs a guard and strict traversal:
   - Paths use `$` root, `.key` for identifier-like keys, `["key"]` otherwise,
     `[index]` for arrays (e.g. `$.json.a.b` during decode validation).
 - Codec errors carry structured data via reference `CodecErreur` store:
-  `{ code, tag?, path? }` plus optional `cause`. Wire error payloads include
-  only `message` and `code`, never `tag`/`path`
+  `{ code, tag?, path? }` plus optional `cause`. Serialized error payloads
+  contain `message` and optional `code`; codec `tag`/`path` detail appears inside
+  `message` when present
   ([core §6.8](specification.md#68-error-payload-shape-and-base-encoding)).
 
 | Code | Meaning with web codec |
@@ -449,10 +342,11 @@ errors into the codes above. Unknown tags reached during restoration fail with
 ### 6.1 Server error encoding with safe fallback
 
 Error payloads have core shape `{ message: string; code?: string }`
-([core §6.8](specification.md#68-error-payload-shape-and-base-encoding)); only
-those members are serialized (codec `tag`/`path` are not separate fields, though
-text may appear in `message`). Responses use `Content-Type: application/json`,
-or the same payload as SSE `error` event data once streaming. Reference
+([core §6.8](specification.md#68-error-payload-shape-and-base-encoding));
+serialized payloads contain `message` and optional `code`, with codec
+`tag`/`path` text appearing inside `message`. Responses use
+`Content-Type: application/json`, or the same payload as SSE `error` event data
+once streaming. Reference
 `encodeErrorPayload` tries:
 
 1. `JSON.stringify(codec.encode(payload))` if a string;
@@ -487,11 +381,10 @@ readable `500`.
 
 ## 7. Builtin wire representation
 
-Builtins are schema vocabulary ([core §7](specification.md#7-builtins-and-schema-values))
-with no wire representation on the node itself; the active encoding determines
-the representation from runtime values. The twelve standard schema builtins
-(plus runtime `undefined`, which is not a schema builtin in the reference
-parser):
+Builtins are schema vocabulary ([core §7](specification.md#7-builtins-and-schema-values));
+the active encoding determines their wire representation from runtime values.
+The twelve standard schema builtins (plus runtime `undefined`, which the
+reference parser treats as a runtime-only tag):
 
 | Builtin | `web` wire representation | Plain-JSON base |
 | --- | --- | --- |

@@ -30,6 +30,9 @@ export type {
   TSpecialNumberToken,
   TTemporalPayload,
   TWebCodecOptions,
+  TWebEnvelope,
+  TWebMetaNode,
+  TWebMetaValues,
   TWebTagName,
 } from "./types.ts";
 
