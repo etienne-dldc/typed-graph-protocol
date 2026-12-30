@@ -33,53 +33,56 @@ HTTP/1.1 200 OK
 Content-Type: application/json
 
 {
-  "entries": [
-    {
-      "kind": "namespace",
-      "name": "Graph",
-      "children": [
-        {
-          "kind": "endpoint",
-          "type": "query",
-          "name": "list",
-          "arguments": [
-            {
-              "name": "page",
-              "type": { "kind": "primitive", "type": "number" },
-              "optional": false
+  "protocolVersion": 1,
+  "api": {
+    "entries": [
+      {
+        "kind": "namespace",
+        "name": "Graph",
+        "children": [
+          {
+            "kind": "endpoint",
+            "type": "query",
+            "name": "list",
+            "arguments": [
+              {
+                "name": "page",
+                "type": { "kind": "primitive", "type": "number" },
+                "optional": false
+              }
+            ],
+            "returns": {
+              "kind": "array",
+              "items": { "kind": "ref", "name": "Todo" }
             }
-          ],
-          "returns": {
-            "kind": "array",
-            "items": { "kind": "ref", "name": "Todo" }
           }
-        }
-      ]
-    }
-  ],
-  "types": [
-    {
-      "name": "Todo",
-      "kind": "interface",
-      "properties": [
-        {
-          "name": "id",
-          "type": { "kind": "primitive", "type": "string" },
-          "optional": false
-        },
-        {
-          "name": "title",
-          "type": { "kind": "primitive", "type": "string" },
-          "optional": false
-        },
-        {
-          "name": "completed",
-          "type": { "kind": "primitive", "type": "boolean" },
-          "optional": false
-        }
-      ]
-    }
-  ]
+        ]
+      }
+    ],
+    "types": [
+      {
+        "name": "Todo",
+        "kind": "interface",
+        "properties": [
+          {
+            "name": "id",
+            "type": { "kind": "primitive", "type": "string" },
+            "optional": false
+          },
+          {
+            "name": "title",
+            "type": { "kind": "primitive", "type": "string" },
+            "optional": false
+          },
+          {
+            "name": "completed",
+            "type": { "kind": "primitive", "type": "boolean" },
+            "optional": false
+          }
+        ]
+      }
+    ]
+  }
 }
 ```
 
