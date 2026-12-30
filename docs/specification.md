@@ -146,7 +146,7 @@ See [`src/discovery.ts`](../src/discovery.ts) for the full definition of the API
 
 ### Codec
 
-The `codec` field indicates the use of the [Web Codec](./web-codecs.md) extension for encoding and decoding data. If this field is `"json"`, the API uses standard JSON encoding. If it is `"web"`, the API uses the Web Codec extension to handle additional web-compatible data types such as `Date`, `URL`, `Temporal`, and `undefined`. See [Web Codec](./web-codecs.md) for more details.
+The `codec` field indicates the use of the [Web Codec](./web-codecs.md) extension for encoding and decoding data. If this field is omitted, it defaults to `"json"`. If this field is `"json"`, the API uses standard JSON encoding. If it is `"web"`, the API uses the Web Codec extension to handle additional web-compatible data types such as `Date`, `URL`, `Temporal`, and `undefined`. See [Web Codec](./web-codecs.md) for more details.
 
 ### GET Support
 
