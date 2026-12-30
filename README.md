@@ -136,8 +136,8 @@ With `getSupport: "emptyOnly"`, non-empty arguments still use `POST`. The same
 GET rules apply to `stream` read endpoints. Query and mutation requests must
 accept JSON, and the package client sends `Accept: application/json` by default;
 stream `GET` and `POST` requests require `Accept: text/event-stream` and return
-SSE. See [URL encoding §2](docs/get-url-encoding.md#2-discovery-field-getsupport)
-and [§3](docs/get-url-encoding.md#3-how-get-requests-work).
+SSE. See [URL encoding](docs/get-url-encoding.md) for the `getSupport` field and
+query encoding.
 
 ## Plain HTTP example (base `"json"`, default getSupport `"emptyOnly"`)
 
@@ -274,8 +274,8 @@ data: "updated"
 ## Documentation
 
 - [Core specification](docs/specification.md): how discovery and the API tree
-  work, endpoint types and transport, SSE, errors and limits, builtins and
-  conformance. The normative TypeScript shapes live in
+  work, endpoint types and transport, SSE, error payloads, builtins and naming.
+  The normative TypeScript shapes live in
   [`src/discovery.ts`](src/discovery.ts).
 - [Codec specification](docs/web-codecs.md): the closed `"json"` (default plain
   JSON) and `"web"` codec names, the web envelope and its seven tags. Discovery
@@ -475,8 +475,6 @@ AQF/URL behavior. `getSupport` and its modes are TGP v1 additions that the base
 reference transport does not advertise. Schema parsing, resolver/context APIs,
 validation-library integration and package exports remain outside these specs.
 
-Reference details live in the [core appendix](docs/specification.md#appendix-a-reference-implementation-note),
-[codec appendix](docs/web-codecs.md#appendix-a-codec-reference-implementation-note)
-and [URL encoding appendix](docs/get-url-encoding.md#appendix-a-url-encoding-reference-implementation-note).
-Non-standard reference codec/type APIs are not TGP v1 protocol extensions and
-are not advertised through standard discovery.
+Reference details live in the implementation. Non-standard reference codec/type
+APIs are not TGP v1 protocol extensions and are not advertised through standard
+discovery.
