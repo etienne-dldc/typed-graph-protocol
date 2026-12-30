@@ -704,10 +704,10 @@ describe("strict codec rejections", () => {
       ["non-string nested tag", { data: 1, meta: { a: 42 } }],
       ["missing nested tag", { data: 1, meta: { a: null } }],
       ["nested object instead of tag", { data: 1, meta: { a: {} } }],
-      ["legacy v wrapper", { data: 1, meta: { v: 1, values: "number" } }],
-      ["legacy v-only wrapper", { data: 1, meta: { v: 1 } }],
+      ["malformed v/values object", { data: 1, meta: { v: 1, values: "number" } }],
+      ["malformed v-only object", { data: 1, meta: { v: 1 } }],
       [
-        "legacy wrapper with extra field",
+        "malformed v/values object with extra field",
         { data: 1, meta: { v: 1, values: "number", extra: true } },
       ],
       ["extra envelope field", { data: 1, extra: true }],

@@ -62,7 +62,7 @@ Both envelope forms are JSON objects with one required field and an optional `me
 - Arguments envelope: `{ "args": [...], "meta"?: ... }`. `args` must be an array.
 - Data envelope: `{ "data": ..., "meta"?: ... }`.
 
-`meta` is omitted when no tagged values occur. When present, it is the direct metadata value: either a root tag string when the entire `args` or `data` value is tagged (for example `"date"`), or a plain object mapping JSON paths relative to `args` or `data` to tag strings (for example `{ "1": "bigint" }`). There is no version wrapper inside `meta`; the protocol version is carried by discovery. Envelopes contain no fields other than the required field and optional `meta`; numbers, arrays, `null`, unknown tags, and invalid metadata paths are rejected.
+`meta` is omitted when no tagged values occur. When present, it is the direct metadata value: either a root tag string when the entire `args` or `data` value is tagged (for example `"date"`), or a plain object mapping JSON paths relative to `args` or `data` to tag strings (for example `{ "1": "bigint" }`). Envelopes contain no fields other than the required field and optional `meta`; numbers, arrays, `null`, unknown tags, and invalid metadata paths are rejected.
 
 Tagged values are determined solely by `meta`; plain JSON strings are never interpreted as tags based on their content or shape. Encoders emit the per-type tag directly in `meta` for every tagged value, including stringified `BigInt` and Temporal values. The generic decoder does not infer types from untagged strings.
 

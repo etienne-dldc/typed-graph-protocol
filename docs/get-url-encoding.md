@@ -35,7 +35,7 @@ The positional arguments are always an array, but the top-level AQF array wrappe
 - `[[1,2]]` → `args=(1,2)`
 - `[{"a":1}]` → `args=(a:1)`
 
-The `meta` parameter encodes the same direct Web Codec metadata value used in the body/SSE envelope as a single AQF value: a root tag string (for example `meta=date`) or a path-to-tag map (for example `meta=(0:date,1:bigint)`). There is no version wrapper inside `meta`. Metadata paths remain relative to `args`. For example, a Web Codec GET with one `Date` and one `BigInt` argument uses:
+The `meta` parameter encodes the same direct Web Codec metadata value used in the body/SSE envelope as a single AQF value: a root tag string (for example `meta=date`) or a path-to-tag map (for example `meta=(0:date,1:bigint)`). Metadata paths remain relative to `args`. For example, a Web Codec GET with one `Date` and one `BigInt` argument uses:
 
 ```http
 GET /api/Graph.todos?args=2024-01-15T00:00:00.000Z,123n&meta=(0:date,1:bigint)
