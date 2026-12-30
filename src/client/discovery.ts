@@ -25,14 +25,18 @@ export function parseDiscovery(value: unknown): TGPDiscovery {
     if (typeof value.codec !== "string" || value.codec.trim().length === 0) {
       throw new Error("Invalid TGP discovery document: codec must be a non-empty string");
     }
-    if (value.codec !== "web") {
-      throw new Error(`Unsupported codec "${value.codec}" (expected "web")`);
+    if (value.codec !== "json" && value.codec !== "web") {
+      throw new Error(`Unsupported codec "${value.codec}" (expected "json" or "web")`);
     }
   }
-  if ("get" in value) {
-    if (value.get !== "never" && value.get !== "emptyOnly" && value.get !== "urlEncoded") {
+  if ("getSupport" in value) {
+    if (
+      value.getSupport !== "never" &&
+      value.getSupport !== "emptyOnly" &&
+      value.getSupport !== "urlEncoded"
+    ) {
       throw new Error(
-        'Invalid TGP discovery document: get must be "never", "emptyOnly" or "urlEncoded"',
+        'Invalid TGP discovery document: getSupport must be "never", "emptyOnly" or "urlEncoded"',
       );
     }
   }

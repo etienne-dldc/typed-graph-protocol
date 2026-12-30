@@ -5,10 +5,11 @@
 **Scope:** core wire protocol for typed, discoverable HTTP APIs using plain JSON
 values and POST requests.
 
-**Companions:** [Codec specification](codecs.md) adds optional `codec`
-(`"web"`) and the web codec; [URL encoding specification](url-encoding.md) adds
-optional `get` modes and AQF GET encoding for read endpoints (`query` and
-`stream`). Plain JSON is the core base, not a named codec.
+**Companions:** [Codec specification](codecs.md) defines the closed codec
+names `"json"` (default plain-JSON behavior) and `"web"` (optional strict
+envelope) plus optional `codec` discovery; [URL encoding specification](url-encoding.md)
+adds optional `getSupport` modes and AQF GET encoding for read endpoints (`query` and
+`stream`).
 
 **Reference implementation:** `@dldc/ts-api` standard preset
 ([Appendix A](#appendix-a-reference-implementation-note)).
@@ -57,9 +58,9 @@ requirements unless normative text says so.
 | **Namespace / Endpoint** | `ApiNode` of kind `"namespace"` (children) or `"endpoint"` (callable operation with type, positional arguments and declared `returns`). |
 | **Endpoint path** | Derived names identifying an endpoint and the dot-separated URL path addressing it. |
 | **Endpoint type** | `query` (read), `mutation` (write) or `stream` (read), declared by `ApiEndpoint.type`. |
-| **Plain-JSON base** | Core behavior with no codec active: ordinary JSON values over POST. Not a named codec. |
-| **Discovery document** | Plain JSON `{ protocolVersion: 1, api }` returned at the API base URL, plus optional companion fields `codec` and/or `get`. |
-| **Codec / Web codec** | Optional [codec](codecs.md) transform pair; v1 defines only the optional `"web"` codec. |
+| **Plain-JSON base** | Default `"json"` codec behavior: ordinary JSON values over POST with no envelope transform. |
+| **Discovery document** | Plain JSON `{ protocolVersion: 1, api }` returned at the API base URL, plus optional companion fields `codec` and/or `getSupport`. |
+| **Codec** | Closed v1 names `"json"` (default plain-JSON identity) and `"web"` (optional strict envelope); see [codec specification](codecs.md). |
 | **AQF** | JSONURL AQF mode used by the optional [URL encoding specification](url-encoding.md). |
 | **Builtin** | Schema-level leaf `{ kind: "builtin", name, params? }` for validation/schema vocabulary; `params` is optional; wire encoding comes from the active encoding. |
 | **Standard builtins** | `Date`, `BigInt`, `URL`, `RegExp` and eight `Temporal.*` names (§7). |
@@ -71,10 +72,10 @@ requirements unless normative text says so.
    endpoints, arguments, result types and named declarations.
 2. **Discover (optional).** `GET <apiBaseUrl>` returns plain JSON discovery
    `{ protocolVersion: 1, api }`; companion specifications may add `codec`
-   and/or `get`. Discovery is never codec-wrapped or AQF-encoded.
+   and/or `getSupport`. Discovery is never codec-wrapped or AQF-encoded.
 3. **Select endpoint, codec and GET mode.** A client may call directly when it
    knows the derived path, call form (`query`, `mutation` or `stream`),
-   configured codec (`"web"` or omitted plain JSON) and configured GET mode
+   configured codec (`"json"` default or `"web"`) and configured GET mode
    (default `"never"`), without fetching or validating discovery or `ApiTree`.
    Clients that fetch discovery need only inspect top-level fields and traverse
    `children` by `name` to locate endpoints; schema details need not be
@@ -82,12 +83,17 @@ requirements unless normative text says so.
    `execQuery`, `execMutation`, `execStream`, `parseDiscovery` and
    `fetchDiscovery` (see §5.3); direct functions use only passed options.
 4. **Call over HTTP.** Core sends the positional arguments array as plain JSON
-   with `POST`; stream requests require `Accept: text/event-stream` and return
-   SSE. An active codec encodes/decodes the endpoint payload. The optional URL
-   encoding extension permits `GET` for read endpoints (`query` and `stream`)
-   per configured/advertised `get` mode with client self-check, URL limit and
-   POST fallback; clients may always choose `POST`. Stream `GET` requests still
-   require `Accept: text/event-stream` and return SSE.
+   with `POST`. Query and mutation responses are JSON, so their requests **MUST**
+   accept `application/json` (`Accept: application/json` default; callers may
+   override with a compatible value); stream requests require
+   `Accept: text/event-stream` and return SSE. The selected codec (`"json"`
+   identity/plain JSON or optional `"web"`) encodes/decodes the endpoint
+   payload. The optional URL encoding extension permits `GET` for
+   read endpoints (`query` and `stream`) per configured `getMode` or advertised
+   discovery `getSupport` with client self-check, URL limit and POST fallback; clients may always
+   choose `POST`. Stream `GET` requests still require
+   `Accept: text/event-stream` and return SSE; query `GET` requests use the
+   JSON `Accept` rule.
 5. **Decode result or error.** The server parses the JSON body (and applies the
    active codec), validates and executes, then returns JSON for query/mutation
    results or each streamed item as SSE `message` JSON data. Errors use
@@ -218,14 +224,20 @@ or configured.
 For a valid `type`, a core server **MUST** apply these rules before reading
 arguments or executing: all endpoint types use `POST` by default; the URL
 encoding extension may widen read operations (`query` and `stream`) to `GET`
-according to `get: "emptyOnly"` or `"urlEncoded"`; `mutation` stays
+according to `getSupport` (`"emptyOnly"` or `"urlEncoded"`); `mutation` stays
 `POST`-only. A streaming request is one whose `Accept` header contains the
-substring `text/event-stream` (reference check is case-sensitive).
+substring `text/event-stream` (reference check is case-sensitive). Query and
+mutation responses are JSON, so requests to them **MUST** accept
+`application/json`; reference and package clients send
+`Accept: application/json` by default, and callers may override it with a
+compatible value. An `Accept` header containing `text/event-stream` on `query`
+or `mutation` still yields `406` `Only stream endpoints can be streamed`.
+Stream requests **MUST** include `text/event-stream` in `Accept` and return SSE.
 
 | Endpoint type | Allowed method | `Accept` | Success response | Violations |
 | --- | --- | --- | --- | --- |
-| `query` | `POST`; optional `GET`/`POST` under URL extension | Must not contain `text/event-stream` | `200` JSON result | method `405`, streaming `406` |
-| `mutation` | `POST` only | Must not contain `text/event-stream` | `200` JSON result | method `405`, streaming `406` |
+| `query` | `POST`; optional `GET`/`POST` under URL extension | `application/json` (must accept JSON; streaming `Accept` rejected `406`) | `200` JSON result | method `405`, streaming `406` |
+| `mutation` | `POST` only | `application/json` (must accept JSON; streaming `Accept` rejected `406`) | `200` JSON result | method `405`, streaming `406` |
 | `stream` | `POST`; optional `GET`/`POST` under URL extension | **MUST** include `text/event-stream` | `200` `text/event-stream` SSE | method `405`, missing streaming `406` |
 
 Protocol error wording (JSON error payload unless noted):
@@ -279,7 +291,7 @@ URL).
   paths apply to endpoint requests and responses.
 - Discovery is always plain JSON independent of any endpoint codec, and a
   client **MUST** be able to inspect top-level fields and validate/select a
-  `codec` or `get` without decoding endpoint values. Discovery bypasses
+  `codec` or `getSupport` without decoding endpoint values. Discovery bypasses
   endpoint execution, request-scoped context hooks and the endpoint codec.
 
 ### 5.2 Document shape
@@ -303,11 +315,12 @@ The normative discovery type is `DiscoveryV1`/`TGPDiscovery` in
   companion fields; codec details, tags, endpoint-type vocabulary, builtins
   vocabulary and protocol framing are fixed by the protocol version.
 - Companion fields: [Codec specification](codecs.md) adds optional
-  `codec: "web"`; [URL encoding specification](url-encoding.md#2-discovery-field-get)
-  adds optional `get: "never" | "emptyOnly" | "urlEncoded"` advertising GET
-  support for read endpoints (`query` and `stream`; absent means `"never"`,
+  `codec: "json" | "web"` (absent means `"json"`; explicit `"json"` is valid
+  and equivalent to omitted); [URL encoding specification](url-encoding.md#2-discovery-field-getsupport)
+  adds optional `getSupport: "never" | "emptyOnly" | "urlEncoded"` advertising
+  GET support for read endpoints (`query` and `stream`; absent means `"never"`,
   explicit `"never"` allowed). Combined shape may be
-  `{ protocolVersion, get, codec, api }`. A core client **MUST NOT** require
+  `{ protocolVersion, getSupport, codec, api }`. A core client **MUST NOT** require
   either field.
 - Forward compatibility: clients **MUST** accept unknown top-level fields in a
   valid v1 document and ignore them for core behavior (reference preserves
@@ -317,8 +330,8 @@ The normative discovery type is `DiscoveryV1`/`TGPDiscovery` in
 ### 5.3 Client discovery validation
 
 Direct calls require no discovery fetch or `ApiTree` validation; they use only
-configured options (`TGPExecOptions.codec`, default plain JSON; `getMode`,
-default `"never"`) and never query/refetch discovery. The package
+configured options (`TGPExecOptions.codec`, default `"json"` plain JSON;
+`getMode`, default `"never"`) and never query/refetch discovery. The package
 `typed-graph-protocol/client` exports `getDiscovery(baseUrl, options?)`
 (`TGPDiscoveryOptions`: `init?`), direct functions `execQuery(baseUrl, path,
 args?, options?)`, `execMutation(...)`, `execStream(...)` (`TGPExecOptions`:
@@ -336,20 +349,22 @@ non-JSON/non-message falls back to `HTTP error! status: <status>`). Malformed
 JSON is rejected with `Invalid TGP discovery document: malformed JSON`.
 
 Validation order and messages (companion fields validated when present before
-`api`; codec then get):
+`api`; codec then getSupport):
 
 1. non-object → `Invalid TGP discovery document`
 2. missing `protocolVersion` → `Invalid TGP discovery document: missing protocolVersion`
 3. non-number `protocolVersion` → `Invalid TGP discovery document: protocolVersion must be a number`
 4. value other than `1` → `Unsupported TGP protocol version <n> (expected 1)`
-5. invalid `codec` (codec extension) → `Invalid TGP discovery document: codec must be a non-empty string` or `Unsupported codec "<name>" (expected "web")` (see [Codec specification](codecs.md#22-discovery-validation-and-codec-selection))
-6. invalid `get` → `Invalid TGP discovery document: get must be "never", "emptyOnly" or "urlEncoded"`
+5. invalid `codec` (codec extension) → `Invalid TGP discovery document: codec must be a non-empty string` or `Unsupported codec "<name>" (expected "json" or "web")` (see [Codec specification](codecs.md#22-discovery-validation-and-codec-selection))
+6. invalid `getSupport` → `Invalid TGP discovery document: getSupport must be "never", "emptyOnly" or "urlEncoded"`
 7. `api` missing or not an object with array `entries`/`types` → `Invalid TGP discovery document: missing api tree`
 
-Absent `codec` selects plain-JSON base; present `codec` is validated and only
-`"web"` accepted. Absent `get` defaults to `"never"`; present `get` **MUST** be
-exactly one of the three values above. Clients need not validate `api` nodes,
-types, paths, builtins or other schema details; discovery `api` is
+Absent `codec` selects the default `"json"` plain-JSON base and
+`parseDiscovery` preserves the absent field while treating it as `"json"`;
+present `codec` is validated and may be `"json"` or `"web"` (with `"json"`
+equivalent to omitted). Absent `getSupport` defaults to `"never"`; present `getSupport`
+**MUST** be exactly one of the three values above. Clients need not validate
+`api` nodes, types, paths, builtins or other schema details; discovery `api` is
 server-authoritative metadata.
 
 ### 5.4 Discovery stability and caching
@@ -410,43 +425,54 @@ Examples: `["Graph","todos","list"]` → `/api/Graph.todos.list`;
 
 | Type | Method | `Accept` | `Content-Type` | Body | Success |
 | --- | --- | --- | --- | --- | --- |
-| `query` | `POST` (optional `GET` by URL extension) | no default | `POST`: `application/json`; `GET`: none | `POST`: JSON text of arguments array, encoded by active codec; `GET`: no body, args in URL query per URL extension | `200` JSON result |
-| `mutation` | `POST` | no default | `application/json` | JSON text of arguments array, encoded by active codec | `200` JSON result |
-| `stream` | `POST` (optional `GET` by URL extension) | `text/event-stream` | `POST`: `application/json`; `GET`: none | `POST`: JSON text of arguments array, encoded by active codec; `GET`: no body, args in URL query per URL extension | `200` SSE events |
+| `query` | `POST` (optional `GET` by URL extension) | `application/json` | `POST`: `application/json`; `GET`: none | `POST`: JSON text of arguments array, encoded by selected codec (`"json"` or `"web"`); `GET`: no body, args in URL query per URL extension | `200` JSON result |
+| `mutation` | `POST` | `application/json` | `application/json` | JSON text of arguments array, encoded by selected codec (`"json"` or `"web"`) | `200` JSON result |
+| `stream` | `POST` (optional `GET` by URL extension) | `text/event-stream` | `POST`: `application/json`; `GET`: none | `POST`: JSON text of arguments array, encoded by selected codec (`"json"` or `"web"`); `GET`: no body, args in URL query per URL extension | `200` SSE events |
 
-- **Active codec:** server uses configured `"web"` or plain-JSON base when
-  none; direct calls use passed `TGPExecOptions.codec` and never derive codec
-  from discovery. **Active GET mode:** server uses configured/advertised `get`
-  (absent `"never"`); direct calls use passed `TGPExecOptions.getMode` and
-  never fetch discovery. GET behavior applies to read endpoints (`query` and
-  `stream`); its rules and limits are in the
-  [URL encoding specification](url-encoding.md).
+- **Active codec:** server uses configured `"json"` (default/plain JSON) or
+  `"web"` (strict envelope); direct calls use passed `TGPExecOptions.codec`
+  (default `"json"`) and never derive codec from discovery. **Active GET mode:**
+  server uses configured/advertised `getSupport` (absent `"never"`); direct calls use
+  passed `TGPExecOptions.getMode` and never fetch discovery. GET behavior
+  applies to read endpoints (`query` and `stream`); its rules and limits are in
+  the [URL encoding specification](url-encoding.md).
 - **Arguments are positional:** `args` is a JSON array in endpoint argument
   order. For `POST`, the request body contains the positional arguments array
-  serialized as JSON in base mode or `JSON.stringify(codec.encode(args))` with
-  an active codec; the endpoint path travels in the URL. For `GET`, there is no
-  request body and read endpoints (`query` and `stream`) carry args in the URL
-  query per the URL encoding extension. Clients **MUST** send `POST` JSON text
-  with `Content-Type: application/json` unless deliberately overridden.
+  serialized as JSON for `"json"` or `JSON.stringify(codec.encode(args))` when
+  `"web"` is active; the endpoint path travels in the URL. For `GET`, there is
+  no request body and read endpoints (`query` and `stream`) carry args in the
+  URL query per the URL encoding extension. Clients **MUST** send `POST` JSON
+  text with `Content-Type: application/json` unless deliberately overridden.
 - **GET read requests:** optional `GET` applies to both read endpoints (`query`
-  and `stream`); `mutation` is `POST`-only. Stream `GET` requests still require
+  and `stream`); `query` GET requests accept JSON (`Accept: application/json`
+  default) and `mutation` is `POST`-only. Stream `GET` requests still require
   `Accept: text/event-stream` and return SSE.
+- **Accept headers:** Query and mutation requests (including query `GET`) **MUST**
+  send an `Accept` accepting JSON, defaulting to `Accept: application/json`;
+  caller headers **MAY** override with a compatible value. Stream requests
+  (`POST` or `GET`) **MUST** send `Accept: text/event-stream`. An `Accept`
+  containing `text/event-stream` on query/mutation yields `406`
+  `Only stream endpoints can be streamed`.
 - **POST body parsing:** server reads UTF-8 text, parses JSON (malformed →
   `400`/`InvalidJson` or SSE error event), applies `codec.decode` when active
   and **MUST** require an array; otherwise rejects (reference `400`,
   `Request body must be a JSON array of args`, or SSE error event). Missing or
   empty body is invalid JSON. Reference server does not require `Content-Type`
-  or `Accept` on query/mutation; clients **MUST NOT** rely on that leniency.
-- **Headers/init:** reference client sends the table headers, merges caller
-  `init.headers` over defaults and forwards other `init` options such as
-  `signal`, while transport sets method and body.
+  or a JSON `Accept` on query/mutation (it only checks streaming `Accept`);
+  clients **MUST NOT** rely on that leniency.
+- **Headers/init:** reference client sends `Accept: application/json` by default
+  for query/mutation and `Accept: text/event-stream` for stream, sends table
+  `Content-Type` headers where applicable, merges caller `init.headers` over
+  defaults (query/mutation `Accept` overrides must remain JSON-compatible) and
+  forwards other `init` options such as `signal`, while transport sets method
+  and body.
 - **POST query strings:** ignored for arguments (arguments come from body).
 
 ### 6.3 JSON success responses
 
 Query/mutation success is `200` with `Content-Type: application/json` and body
-JSON text of the result: base `JSON.stringify(result)` or
-`JSON.stringify(codec.encode(result))` when active. If JavaScript serialization
+JSON text of the result: `JSON.stringify(result)` for default `"json"` or
+`JSON.stringify(codec.encode(result))` when `"web"` is active. If JavaScript serialization
 yields `undefined`, the reference server sends `null`. Encoding/serialization
 failure maps to `500` (§6.8). The response body is the result value under the
 active encoding (base value `42` is `42`). Reference server sets no explicit
@@ -467,7 +493,7 @@ delay/`Last-Event-ID` behavior.
 
 - **Items:** each yielded value is encoded with active encoding as JSON text in
   SSE `data` of event type `message` (omit `event` or emit `event: message`).
-  Base uses `JSON.stringify(item)`; active codec uses
+  Default `"json"` uses `JSON.stringify(item)`; active `"web"` uses
   `JSON.stringify(codec.encode(item))` (or `null` if `undefined`, §6.3). JSON
   text must survive standard SSE `data` line assembly. v1 assigns semantics
   only to `message` (default) and `error` events.
@@ -499,11 +525,11 @@ delay/`Last-Event-ID` behavior.
 1. Decode URL path and determine endpoint type from schema/discovery
    `ApiEndpoint.type`.
 2. Check type vs method and streaming `Accept` → `405`/`406` JSON error (encoded
-   if active codec).
+   if `"web"` active).
 3. Read arguments:
    - `POST`: enforce server `maxBodyBytes` (reference default 1 MiB) using
      declared `Content-Length` and streamed bytes → `413`; parse JSON, apply
-     active codec decode, require array.
+     selected codec decode (`"json"` identity or `"web"`), require array.
    - Optional GET query modes for read endpoints (`query` and `stream`): check
      full URL length → `414`; then `emptyOnly` empty-query handling or
      `urlEncoded` AQF parse/decode/array check
@@ -562,10 +588,10 @@ non-empty string code is available (`CodecErreur.code`, or an error object's
 non-empty string `code`). Serialized error payloads contain `message` and
 optional `code`; codec `tag`/`path` details appear inside `message` when
 present. Error responses use `Content-Type: application/json` unless already
-streaming, where an SSE `error` event carries the same payload. Base encoding
+streaming, where an SSE `error` event carries the same payload. Default `"json"` encoding
 serializes `JSON.stringify(payload)`; on failure server falls back to
-`{"message":"Internal server error"}` preserving HTTP status. With an active
-codec, use safe codec-aware encoding ([Codec specification](codecs.md#6-codec-aware-errors)).
+`{"message":"Internal server error"}` preserving HTTP status. With `"web"`
+active, use safe codec-aware encoding ([Codec specification](codecs.md#6-codec-aware-errors)).
 Discovery errors use plain JSON; endpoint error encoding applies to endpoint
 errors.
 
@@ -575,7 +601,7 @@ text and attempt `JSON.parse` (on failure body is raw text, message
 non-empty string `message`/`code` and use parsed value as body; construct
 transport error with `message`, `status`, `statusText`, optional `code`, `body`
 and the `Response`. SSE `error` events use the same parse/extraction but have
-no `status` and empty payload yields `Stream error`. With an active codec, use
+no `status` and empty payload yields `Stream error`. With `"web"` active, use
 codec-aware parsing with safe raw-JSON fallback ([Codec specification](codecs.md#6-codec-aware-errors)).
 
 ### 6.9 Request size and read details
@@ -588,7 +614,7 @@ percent-encoding in a request URL is a server error in the reference
 implementation; clients must send encoded path segments. `POST` requests ignore
 the URL query string for arguments; `GET` query handling applies to read
 endpoints (`query` and `stream`) and is defined by the
-[URL encoding specification](url-encoding.md) according to `get` mode.
+[URL encoding specification](url-encoding.md) according to `getSupport` mode.
 
 ## 7. Builtins and schema values
 
@@ -606,7 +632,7 @@ referenced, while `types` contains declared interfaces and aliases.
 
 TGP v1 defines twelve standard schema builtin names:
 
-| Builtin names | Base plain-JSON representation |
+| Builtin names | Default `"json"` plain-JSON representation |
 | --- | --- |
 | `Date` | Ordinary JSON serialization (usually ISO string via `toJSON`; runtime `Date` lost) |
 | `BigInt` | Not representable: `JSON.stringify` throws `TypeError` |
@@ -615,11 +641,11 @@ TGP v1 defines twelve standard schema builtin names:
 | `Temporal.Instant`, `Temporal.ZonedDateTime`, `Temporal.PlainDateTime`, `Temporal.PlainDate`, `Temporal.PlainTime`, `Temporal.PlainYearMonth`, `Temporal.PlainMonthDay`, `Temporal.Duration` | Ordinary JSON serialization (not preserved; may fail or lose runtime type) |
 
 Standard builtins are validation-only in the reference preset: they validate
-runtime instances; wire encoding is done by active encoding based on runtime
-values. Runtime `undefined` is not a schema builtin; plain JSON drops it as an
-object property, turns it into `null` in arrays and cannot represent it at root.
-The [Codec specification](codecs.md#7-builtin-wire-representation) defines
-`web` codec representations.
+runtime instances; wire encoding is done by the selected codec (`"json"` or
+`"web"`) based on runtime values. Runtime `undefined` is not a schema builtin;
+plain JSON drops it as an object property, turns it into `null` in arrays and
+cannot represent it at root. The [Codec specification](codecs.md#7-builtin-wire-representation)
+defines `"json"` and `"web"` representations.
 
 ### 7.3 Custom builtins and value representability
 
@@ -630,14 +656,15 @@ may treat unknown names as valid transport leaves based on their own knowledge.
 Values **MUST**
 be representable by the active encoding:
 
-- Plain-JSON base follows ordinary JSON serialization: non-JSON values can lose
-  runtime type (e.g. class instance becomes plain object) causing schema/type
-  mismatch; BigInt/cycles can fail serialization ([codec spec §4](codecs.md#4-plain-json-base-behavior)).
+- Default `"json"` plain-JSON behavior follows ordinary JSON serialization:
+  non-JSON values can lose runtime type (e.g. class instance becomes plain
+  object) causing schema/type mismatch; BigInt/cycles can fail serialization
+  ([codec spec §4](codecs.md#4-plain-json-base-behavior)).
 - `"web"` codec supports only plain JSON values and the seven fixed tagged
   runtime types; unsupported values throw `CodecErreur`, surfaced as `500` or a
   stream error event ([codec spec §5](codecs.md#5-web-strict-codec)).
 
-The wire vocabulary is plain JSON or codecs, while builtin names such as
+The wire vocabulary is `"json"` plain JSON or `"web"` codec envelopes, while builtin names such as
 `Point` identify schema vocabulary only. Non-standard custom wire types/tags are
 outside v1. Servers remain authoritative for schema validation (the reference
 validates arguments and, by default, resolved outputs).
@@ -655,9 +682,9 @@ validates arguments and, by default, resolved outputs).
   make the endpoint non-conforming (§4.3).
 - V1 core fixes the minimal discovery document (`protocolVersion`, `api`),
   endpoint types, HTTP/SSE framing and builtin vocabulary. Companions fix their
-  optional additions/tokens: `codec` only `"web"`, tags/errors; `get`, AQF
-  tokens and GET encoding. Discovery advertises the graph plus optional
-  `codec`/`get`; package versions and other metadata remain outside discovery.
+  optional additions/tokens: `codec` names `"json"` (default) and `"web"`,
+  web tags/errors; `getSupport`, AQF tokens and GET encoding. Discovery advertises the graph plus optional
+  `codec`/`getSupport`; package versions and other metadata remain outside discovery.
   Clients **MUST** accept unknown top-level fields (§5.2); servers **MUST NOT**
   rely on extras outside implemented companions.
 
@@ -665,8 +692,9 @@ validates arguments and, by default, resolved outputs).
 
 Core servers emit exactly `protocolVersion` and `api`; endpoint types live on
 endpoint nodes and the endpoint-type/tag/HTTP-SSE vocabularies are fixed by
-version rather than repeated. Codec extension adds only `codec: "web"` when
-used; URL extension adds optional `get` (absent `"never"`). Versioning is
+version rather than repeated. Codec extension allows optional `codec` with
+closed values `"json"` (default, equivalent to omission) or `"web"`; URL
+extension adds optional `getSupport` (absent `"never"`). Versioning is
 independent of cache headers; server caching is optional and reference
 in-memory per engine/codec identity with no explicit HTTP cache headers
 (§5.4). The package client does not cache discovery or retain state:
@@ -685,6 +713,14 @@ A conforming core server:
   fields; companion fields follow their specs.
 - **MUST** reject non-`GET` discovery with `405`, `Allow: GET` and plain JSON;
   discovery **MUST NOT** be codec-wrapped.
+- **MUST** support the closed v1 codec names `"json"` (default plain-JSON
+  identity) and `"web"` (optional strict envelope): omitted codec means
+  `"json"`, explicit `"json"` is equivalent to omitted, and invalid configured
+  or advertised names are rejected with
+  `Unsupported codec "<name>" (expected "json" or "web")` (non-string/empty
+  discovery values use §5.3). A server using `"web"` **MUST** advertise it and
+  apply its rules consistently; `"json"` applies ordinary JSON without envelope
+  transform.
 - **MUST** address/decode endpoints via base path + dot-joined path-component
   encoded segments and **MUST** reject graphs whose namespace or endpoint names
   (derived path segments) are not non-empty or do not match
@@ -693,13 +729,16 @@ A conforming core server:
   no escaping.
 - **MUST** expose only valid `ApiEndpoint` nodes with `type` `"query"`,
   `"mutation"` or `"stream"` and enforce base transport: query/mutation JSON
-  `POST`, stream `POST` SSE with `Accept: text/event-stream`; violations
+  `POST` requests **MUST** accept `application/json` (streaming `Accept` yields
+  `406` `Only stream endpoints can be streamed`), stream `POST` requests
+  **MUST** include `Accept: text/event-stream` and return SSE; violations
   `405`/`406` before execution. Under the URL encoding extension, `GET` is
-  allowed for read endpoints (`query` and `stream`) according to `get`; stream
-  `GET` requests still require `Accept: text/event-stream` and return SSE, while
-  `mutation` remains `POST`-only. Companion GET widening and AQF rules follow
-  url-encoding conformance; stream `GET` argument failures follow core stream
-  error rules except pre-stream `405`/`406`/`413`/`414` JSON.
+  allowed for read endpoints (`query` and `stream`) according to `getSupport`; query
+  `GET` also uses the JSON `Accept` rule, stream `GET` requests still require
+  `Accept: text/event-stream` and return SSE, while `mutation` remains
+  `POST`-only. Companion GET widening and AQF rules follow url-encoding
+  conformance; stream `GET` argument failures follow core stream error rules
+  except pre-stream `405`/`406`/`413`/`414` JSON.
 - **MUST** parse POST args from JSON body (plain or active codec) and require
   decoded value array, else reject; GET read args follow the URL encoding
   extension.
@@ -724,27 +763,39 @@ A conforming core client:
 
 - **MUST NOT** be required to fetch discovery or validate `ApiTree` before a
   direct call. Direct calls use known derived path/call form plus passed
-  `TGPExecOptions` (`codec` `"web"` or omitted plain JSON; `getMode` default
-  `"never"`). Package direct functions `execQuery`/`execMutation`/`execStream`
-  use only passed options and never fetch/refetch discovery after errors.
+  `TGPExecOptions` (`codec` `"json"` default plain JSON or `"web"`; `getMode`
+  default `"never"`). Package direct functions
+  `execQuery`/`execMutation`/`execStream` use only passed options and never
+  fetch/refetch discovery after errors.
+- **MUST** support the closed v1 codec names `"json"` (default plain-JSON
+  identity; omitted and explicit `"json"` are equivalent) and `"web"` (optional
+  strict envelope, supported when handling web-codec endpoints/errors) via
+  passed `TGPExecOptions.codec`; never derive direct-call codec from discovery.
 - When fetching discovery, **MUST** parse plain JSON and reject malformed
   documents/non-1 `protocolVersion`; validate order is `protocolVersion`, then
-  `codec` when present (only `"web"`, per codec spec), then `get` when present
+  `codec` when present (`"json"` or `"web"` per codec spec; invalid/unsupported
+  exact messages in §5.3), then `getSupport` when present
   (`"never"`/`"emptyOnly"`/`"urlEncoded"`, absent `"never"`, else exact error
-  message in §5.3), then `api`. It need not validate `api` nodes/types/paths/
-  builtins/schema details.
+  message in §5.3), then `api`. `parseDiscovery` preserves an absent `codec`
+  field and treats it as `"json"`. It need not validate `api` nodes/types/
+  paths/builtins/schema details.
 - **MUST** follow endpoint transport rules (§4.2): `query` and `stream` are
   read endpoints using `POST` or `GET` per configured `getMode` (clients may
-  always choose `POST`), while `mutation` is `POST`-only. Stream requests (`GET`
-  or `POST`) always send `Accept: text/event-stream` and expect SSE; stream
-  `GET` carries args in URL query per `get` mode and still returns SSE.
-  `execQuery` and `execStream` use configured `getMode` (with encode-once
-  self-check and POST fallback under `urlEncoded`); `execMutation` always uses
-  `POST`. `execQuery`/`execMutation`/`execStream` select call form explicitly;
-  clients **MUST NOT** infer type from `returns`, builtin names or request
-  shape, and **MUST NOT** attempt `GET` for `mutation` endpoints.
+  always choose `POST`), while `mutation` is `POST`-only. Query and mutation
+  requests (`POST` or query `GET`) **MUST** accept JSON, sending
+  `Accept: application/json` by default; callers **MAY** override with a
+  compatible value. Stream requests (`GET` or `POST`) always send
+  `Accept: text/event-stream` and expect SSE; stream `GET` carries args in URL
+  query per configured `getMode` and still returns SSE. `execQuery` and `execMutation`
+  default to `Accept: application/json`; `execStream` sends
+  `Accept: text/event-stream`. `execQuery` and `execStream` use configured
+  `getMode` (with encode-once self-check and POST fallback under `urlEncoded`);
+  `execMutation` always uses `POST`. `execQuery`/`execMutation`/`execStream`
+  select call form explicitly; clients **MUST NOT** infer type from `returns`,
+  builtin names or request shape, and **MUST NOT** attempt `GET` for `mutation`
+  endpoints.
 - **MUST** send JSON `POST` request bodies containing the positional arguments
-  array (plain or active codec) with `Content-Type: application/json`; read
+  array (plain `"json"` or `"web"` encoded) with `Content-Type: application/json`; read
   `GET` requests send no body and encode args in URL query per
   [URL encoding specification](url-encoding.md). Parse JSON responses for
   query/mutation and SSE per WHATWG for streams (default/`event: message`
@@ -752,8 +803,9 @@ A conforming core client:
 - **MUST** handle HTTP errors extracting `{ message, code? }` from JSON with
   raw-text fallback, and **SHOULD** surface status, message, optional code and
   body. For streams distinguish pre-stream HTTP errors (`405`/`406`/`413`/
-  `414`/non-2xx) from SSE `error` events (`200`). Active codec uses codec-aware
-  parsing. Discovery metadata is informational and **MUST NOT** be treated as
+  `414`/non-2xx) from SSE `error` events (`200`). Active `"web"` uses
+  codec-aware parsing; `"json"` parses plain JSON. Discovery metadata is
+  informational and **MUST NOT** be treated as
   authorization or a substitute for server validation.
 - The package client does not cache discovery or retain state: `getDiscovery`
   fetches fresh discovery each call using `options.init`; direct functions never
@@ -815,9 +867,10 @@ Checked against the `@dldc/ts-api` standard preset:
 
 Reference defaults/leniencies noted here (1 MiB body limit; in-memory server
 discovery/API cache; leniency on missing request `Content-Type`; quoted
-reference messages) are current `ts-api` behavior subject to change. Plain JSON
-is core base behavior, not a named codec; the optional `get` discovery field is
-a TGP v1 addition not advertised by the `ts-api` standard preset.
+reference messages) are current `ts-api` behavior subject to change. `"json"`
+is the default plain-JSON codec (identity behavior) and `"web"` the optional
+strict envelope codec; the optional `getSupport` discovery field is a TGP v1 addition
+not advertised by the `ts-api` standard preset.
 
 Non-standard ts-api features outside TGP v1 include TypeScript schema
 parsing/validation APIs, resolver/context/middleware APIs, custom codec/type

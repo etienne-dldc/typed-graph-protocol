@@ -150,7 +150,7 @@ describe("client discovery function", () => {
           init: { headers: { Authorization: "Bearer first" } },
         });
         assertEquals(first.codec, "web");
-        assertEquals(first.get, "urlEncoded");
+        assertEquals(first.getSupport, "urlEncoded");
         assertEquals(discoveryRequests, 1);
         assertEquals(calls.length, 1);
         assertEquals(calls[0].url, BASE);
@@ -237,6 +237,77 @@ describe("direct query and mutation operations", () => {
     );
   });
 
+  test("query and mutation send Accept application/json by default and caller Accept overrides", async () => {
+    const args = ["Ada", 10];
+    await withMockFetch(
+      (input, init) => {
+        const req = record(input, init);
+        if (isDiscoveryUrl(req.url)) throw new Error("unexpected discovery request");
+        return jsonResponse("ok");
+      },
+      async (calls) => {
+        assertEquals(await execQuery(BASE, ["Graph", "hello"], args), "ok");
+        assertEquals(await execQuery(BASE, ["Graph", "hello"], [], { getMode: "emptyOnly" }), "ok");
+        assertEquals(
+          await execQuery(BASE, ["Graph", "hello"], args, { getMode: "urlEncoded" }),
+          "ok",
+        );
+        assertEquals(await execMutation(BASE, ["Graph", "hello"], args), "ok");
+        assertEquals(
+          await execQuery(BASE, ["Graph", "hello"], args, {
+            init: { headers: { Accept: "application/vnd.query+json" } },
+          }),
+          "ok",
+        );
+        assertEquals(
+          await execQuery(BASE, ["Graph", "hello"], [], {
+            getMode: "emptyOnly",
+            init: { headers: { Accept: "application/vnd.query-get+json" } },
+          }),
+          "ok",
+        );
+        assertEquals(
+          await execMutation(BASE, ["Graph", "hello"], args, {
+            init: { headers: { Accept: "application/vnd.mutation+json" } },
+          }),
+          "ok",
+        );
+
+        assertEquals(calls.length, 7);
+        assertNoDiscoveryCalls(calls);
+
+        assertEquals(calls[0].method, "POST");
+        assertEquals(calls[0].headers.get("accept"), "application/json");
+        assertEquals(calls[0].headers.get("content-type"), "application/json");
+
+        assertEquals(calls[1].method, "GET");
+        assertEquals(new URL(calls[1].url).search, "");
+        assertEquals(calls[1].headers.get("accept"), "application/json");
+        assertEquals(calls[1].headers.get("content-type"), "application/json");
+
+        assertEquals(calls[2].method, "GET");
+        assertEquals(calls[2].headers.get("accept"), "application/json");
+        assertEquals(calls[2].headers.get("content-type"), "application/json");
+
+        assertEquals(calls[3].method, "POST");
+        assertEquals(calls[3].headers.get("accept"), "application/json");
+        assertEquals(calls[3].headers.get("content-type"), "application/json");
+
+        assertEquals(calls[4].method, "POST");
+        assertEquals(calls[4].headers.get("accept"), "application/vnd.query+json");
+        assertEquals(calls[4].headers.get("content-type"), "application/json");
+
+        assertEquals(calls[5].method, "GET");
+        assertEquals(calls[5].headers.get("accept"), "application/vnd.query-get+json");
+        assertEquals(calls[5].headers.get("content-type"), "application/json");
+
+        assertEquals(calls[6].method, "POST");
+        assertEquals(calls[6].headers.get("accept"), "application/vnd.mutation+json");
+        assertEquals(calls[6].headers.get("content-type"), "application/json");
+      },
+    );
+  });
+
   test("options are resolved per call without retained state", async () => {
     const args = ["Ada", 10];
     let endpointCalls = 0;
@@ -277,6 +348,83 @@ describe("direct query and mutation operations", () => {
         assertEquals(calls[3].method, "POST");
         assertEquals(calls[3].body, JSON.stringify(webCodecEncode(args)));
         assertEquals(calls.length, 4);
+        assertNoDiscoveryCalls(calls);
+      },
+    );
+  });
+
+  test("explicit codec json matches omitted plain JSON and overrides with web per call", async () => {
+    const args = ["Ada", { nested: true }];
+    const plainResult = { greeting: "plain", args };
+    const webResult = {
+      greeting: "web",
+      date: new Date("2024-01-15T00:00:00.000Z"),
+    };
+    let endpointCalls = 0;
+    await withMockFetch(
+      (input, init) => {
+        const req = record(input, init);
+        if (isDiscoveryUrl(req.url)) throw new Error("unexpected discovery request");
+        endpointCalls += 1;
+        if (endpointCalls === 1) return jsonResponse(plainResult);
+        if (endpointCalls === 2) return jsonResponse(plainResult);
+        if (endpointCalls === 3) return jsonResponse("plain-get");
+        if (endpointCalls === 4) return jsonResponse("plain-mutation");
+        if (endpointCalls === 5) return envelopeResponse(webResult);
+        return jsonResponse("plain-again");
+      },
+      async (calls) => {
+        assertEquals(
+          await execQuery(BASE, ["Graph", "hello"], args, { codec: "json" }),
+          plainResult,
+        );
+        assertEquals(calls[0].method, "POST");
+        assertEquals(calls[0].url, `${BASE}/Graph.hello`);
+        assertEquals(calls[0].body, JSON.stringify(args));
+        assertEquals(calls[0].headers.get("accept"), "application/json");
+        assertEquals(calls[0].headers.get("content-type"), "application/json");
+
+        assertEquals(await execQuery(BASE, ["Graph", "hello"], args), plainResult);
+        assertEquals(calls[1].method, "POST");
+        assertEquals(calls[1].url, `${BASE}/Graph.hello`);
+        assertEquals(calls[1].body, calls[0].body);
+
+        assertEquals(
+          await execQuery(BASE, ["Graph", "hello"], args, {
+            codec: "json",
+            getMode: "urlEncoded",
+          }),
+          "plain-get",
+        );
+        assertEquals(calls[2].method, "GET");
+        assertEquals(calls[2].url, `${BASE}/Graph.hello?${stringifyJsonURL(args)}`);
+        assertEquals(calls[2].body, undefined);
+
+        assertEquals(
+          await execMutation(BASE, ["Graph", "hello"], args, { codec: "json" }),
+          "plain-mutation",
+        );
+        assertEquals(calls[3].method, "POST");
+        assertEquals(calls[3].url, `${BASE}/Graph.hello`);
+        assertEquals(calls[3].body, JSON.stringify(args));
+
+        const webQueryResult = await execQuery<any>(BASE, ["Graph", "hello"], args, {
+          codec: "web",
+        });
+        assertEquals(webQueryResult.greeting, "web");
+        assertEquals(webQueryResult.date instanceof Date, true);
+        assertEquals(webQueryResult.date.toISOString(), webResult.date.toISOString());
+        assertEquals(calls[4].method, "POST");
+        assertEquals(calls[4].body, JSON.stringify(webCodecEncode(args)));
+
+        assertEquals(
+          await execQuery(BASE, ["Graph", "hello"], args, { codec: "json" }),
+          "plain-again",
+        );
+        assertEquals(calls[5].method, "POST");
+        assertEquals(calls[5].url, `${BASE}/Graph.hello`);
+        assertEquals(calls[5].body, JSON.stringify(args));
+        assertEquals(calls.length, 6);
         assertNoDiscoveryCalls(calls);
       },
     );
@@ -1238,6 +1386,83 @@ describe("direct streaming operations", () => {
         assertEquals(calls[0].url, `${BASE}/Graph.ticks?${stringifyJsonURL(args)}`);
         assertEquals(calls[0].body, undefined);
         assertEquals(calls[0].headers.get("accept"), "text/event-stream");
+      },
+    );
+  });
+
+  test("execStream accepts explicit codec json and overrides with web per call", async () => {
+    const args = ["Ada", { nested: true }];
+    const dateValue = new Date("2024-01-15T00:00:00.000Z");
+    let requestIndex = 0;
+    await withMockFetch(
+      (input, init) => {
+        const req = record(input, init);
+        if (isDiscoveryUrl(req.url)) throw new Error("unexpected discovery request");
+        requestIndex += 1;
+        if (requestIndex === 1) return sseResponse(`event: message\ndata: "json-get"\n\n`);
+        if (requestIndex === 2) return sseResponse(`event: message\ndata: "json-post"\n\n`);
+        if (requestIndex === 3) {
+          return sseResponse(
+            `event: message\ndata: ${JSON.stringify(webCodecEncode(dateValue))}\n\n`,
+          );
+        }
+        return sseResponse(`event: message\ndata: "json-get-again"\n\n`);
+      },
+      async (calls) => {
+        assertEquals(
+          await collectStream<string>(
+            execStream(BASE, ["Graph", "ticks"], args, {
+              codec: "json",
+              getMode: "urlEncoded",
+            }),
+          ),
+          ["json-get"],
+        );
+        assertEquals(calls[0].method, "GET");
+        assertEquals(calls[0].url, `${BASE}/Graph.ticks?${stringifyJsonURL(args)}`);
+        assertEquals(calls[0].body, undefined);
+        assertEquals(calls[0].headers.get("content-type"), "application/json");
+        assertEquals(calls[0].headers.get("accept"), "text/event-stream");
+
+        assertEquals(
+          await collectStream<string>(
+            execStream(BASE, ["Graph", "ticks"], args, { codec: "json" }),
+          ),
+          ["json-post"],
+        );
+        assertEquals(calls[1].method, "POST");
+        assertEquals(calls[1].url, `${BASE}/Graph.ticks`);
+        assertEquals(calls[1].body, JSON.stringify(args));
+        assertEquals(calls[1].headers.get("accept"), "text/event-stream");
+
+        const webValues = await collectStream<Date>(
+          execStream(BASE, ["Graph", "ticks"], args, {
+            codec: "web",
+            getMode: "urlEncoded",
+          }),
+        );
+        assertEquals(webValues.length, 1);
+        assertEquals(webValues[0] instanceof Date, true);
+        assertEquals(webValues[0].toISOString(), dateValue.toISOString());
+        assertEquals(calls[2].method, "GET");
+        assertEquals(calls[2].url, `${BASE}/Graph.ticks?${stringifyJsonURL(webCodecEncode(args))}`);
+        assertEquals(calls[2].body, undefined);
+        assertEquals(calls[2].headers.get("accept"), "text/event-stream");
+
+        assertEquals(
+          await collectStream<string>(
+            execStream(BASE, ["Graph", "ticks"], args, {
+              codec: "json",
+              getMode: "urlEncoded",
+            }),
+          ),
+          ["json-get-again"],
+        );
+        assertEquals(calls[3].method, "GET");
+        assertEquals(calls[3].url, `${BASE}/Graph.ticks?${stringifyJsonURL(args)}`);
+        assertEquals(calls[3].body, undefined);
+        assertEquals(calls.length, 4);
+        assertNoDiscoveryCalls(calls);
       },
     );
   });
