@@ -89,9 +89,7 @@ Then a client can make a request to the `list` endpoint within the `Graph` names
 POST /api/Graph.list HTTP/1.1
 Content-Type: application/json
 
-{
-  "page": 1
-}
+[1]
 
 HTTP/1.1 200 OK
 Content-Type: application/json
