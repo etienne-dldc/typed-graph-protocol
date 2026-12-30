@@ -95,9 +95,8 @@ names with exactly two values in v1:
 
 Only `"json"` and `"web"` are valid TGP v1 codec names. Custom codecs, extra
 tags, `"web"` with extra tags, renamed codecs or other names are not TGP v1. The
-reference lower-level transport may expose custom-type APIs, but the standard
-preset does not accept or advertise them, and v1 APIs **MUST NOT** rely on
-custom tags or codecs for interoperability.
+reference implementation may expose lower-level custom-type APIs, but TGP v1
+APIs **MUST NOT** rely on custom tags or codecs for interoperability.
 
 ### 2.2 Advertising a codec in discovery
 
@@ -466,8 +465,8 @@ when present
 | `EncodeFailed` / `DecodeFailed` | Wrapper code for otherwise unclassified callback/operation failures. |
 
 The reference implementation wraps unexpected errors in `CodecErreur`, preserving
-existing codec errors, and reclassifies underlying JSON/zenjson errors into the
-codes above. Unknown tags reached during restoration fail with
+existing codec errors, and reclassifies underlying JSON and envelope errors into
+the codes above. Unknown tags reached during restoration fail with
 `CustomTypeNotFound` (see the §5.2 caveat).
 
 ## 6. Errors with codecs
@@ -535,7 +534,7 @@ treats as a runtime-only tag), map as follows:
 | `Temporal.*` (eight kinds) | tag `temporal` with matching `kind` | Not preserved; may fail or lose runtime type |
 | runtime `undefined` | tag `undefined` | Dropped as object property / `null` in array; not root JSON |
 
-In the reference preset, standard builtins are validation-only: `Date`,
+In the reference implementation, standard builtins are validation-only: `Date`,
 `BigInt`, `URL`, `RegExp` and Temporal values validate runtime instances, while
 wire encoding is performed solely by ordinary JSON (`"json"` default) or active
 `"web"` codec based on runtime values
@@ -619,28 +618,21 @@ Ideas for future versions, not v1 behavior:
 
 ## Appendix A. Codec reference implementation note
 
-Checked against the `@dldc/ts-api` standard preset:
+Reference behavior summary:
 
-- **Default `"json"` behavior:** ordinary JSON serialization. Lower-level
-  `src/codecs/json/mod.ts` provides reference JSON plumbing alongside the
-  protocol name `"json"`.
-- **Web codec and tags:** `src/codecs/web/mod.ts`,
-  `src/codecs/web/customTypes.ts`; zenjson envelope/guard/errors in
-  `src/codecs/zenjson/` (from `@dldc/zenjson`); builtins:
-  `src/transports/web/builtins.ts` (`webBuiltins`/`standardBuiltins`).
-- **Limits and defaults:** `src/codecs/zenjson/guard.ts`,
-  `src/transports/web/constants.ts`; codec-aware errors:
-  `src/transports/core/errors.ts`, `src/transports/web/{server,client}.ts`.
+- **Default `"json"` behavior:** ordinary JSON serialization with minimal JSON
+  plumbing and no envelope transform.
+- **Web codec and tags:** a strict JSON-safe envelope with metadata paths,
+  guards, structured codec errors and builtin integration.
+- **Limits and errors:** bounded depth/node guards and codec-aware error
+  encoding/decoding with safe JSON fallback as described in this document.
 
-Reference defaults and leniencies (`ts-api` standard preset defaults to the
+Reference defaults and leniencies (the reference implementation defaults to the
 `"web"` codec, whereas TGP v1 defaults to `"json"`; depth/nodes `128`/`100000`;
 leniency on missing request `Content-Type`; quoted messages; alternate `"-0"`
-acceptance; `url` normalization) describe current `ts-api` behavior and may
+acceptance; `url` normalization) describe current reference behavior and may
 change. TGP v1 standardizes the closed names `"json"` (default plain JSON) and
 `"web"` (optional strict envelope).
 
-Non-standard `ts-api` features outside TGP v1 include custom codec/type extension
-APIs (`defineCustomType`, `customTypes`, `allowTags`, custom names), codec
-overrides and direct lower-level codec/zenjson APIs. Core/AQF reference notes are
-in [core Appendix A](specification.md#appendix-a-reference-implementation-note)
+Core/AQF reference notes are in [core Appendix A](specification.md#appendix-a-reference-implementation-note)
 and [URL encoding Appendix A](url-encoding.md#appendix-a-url-encoding-reference-implementation-note).

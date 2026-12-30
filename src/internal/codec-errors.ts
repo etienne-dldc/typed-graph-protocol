@@ -1,5 +1,5 @@
 // Adapted from @dldc/erreur (MIT, Copyright (c) 2023 Etienne Dldc) and the
-// CodecErreur catalog from @dldc/ts-api. See THIRD_PARTY_NOTICES.md.
+// CodecErreur catalog. See THIRD_PARTY_NOTICES.md.
 
 export type TCodecErrorCode =
   | "InvalidJsonValue"

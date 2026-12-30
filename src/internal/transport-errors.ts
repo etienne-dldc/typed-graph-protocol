@@ -1,4 +1,4 @@
-// Adapted from @dldc/ts-api transports/core/errors.ts (MIT).
+// Adapted from reference transport error handling (MIT).
 
 import { CodecErreur } from "./codec-errors.ts";
 

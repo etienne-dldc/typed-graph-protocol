@@ -133,9 +133,7 @@ endpoints (`query` and `stream`):
   mode allows GET. Direct callers choose `"emptyOnly"` or `"urlEncoded"`
   explicitly to use GET.
 
-The `getSupport` discovery field is a TGP v1 addition; the `@dldc/ts-api`
-standard preset provides AQF/URL behavior without advertising `getSupport`
-(Appendix A).
+The `getSupport` discovery field is a TGP v1 feature (Appendix A).
 
 ## 3. How GET requests work
 
@@ -545,24 +543,18 @@ Ideas for future versions, not v1 behavior:
 
 ## Appendix A. URL encoding reference implementation note
 
-Checked against the `@dldc/ts-api` standard preset:
+Reference behavior summary:
 
-- **AQF helpers:** `src/transports/web/helpers/jsonurl.ts`
-  (`stringifyJsonURL`, `parseJsonURL`).
-- **Client GET URL building, self-check and fallback:**
-  `src/transports/web/client.ts`, `helpers/getUrl.ts`.
-- **Server GET decoding and URL handling:** `src/transports/web/server.ts`,
-  `helpers/path.ts`.
-- **Limits:** `src/transports/web/constants.ts`, `helpers/jsonurl.ts`.
+- **AQF helpers:** the reference implementation provides `stringifyJsonURL` and
+  `parseJsonURL` with the syntax, limits and escaping rules described above.
+- **Client GET handling:** it builds GET URLs, runs the round-trip self-check and
+  falls back to `POST`, including the encode-once rule.
+- **Server GET handling:** it decodes GET queries, handles URL/path details and
+  enforces the documented URL-length and argument errors.
 
-Optional `getSupport` and its modes are TGP v1 additions. The `@dldc/ts-api`
-standard preset provides AQF/URL behavior but does not advertise `getSupport`.
-Reference defaults and knobs (client URL 2000; server URL 8192; AQF parser
-limits 32768 chars / 4096 values / depth 128; stringify depth 512; quoted
-messages) describe current `ts-api` behavior and may change.
-
-Non-standard `ts-api` features outside v1 include custom codec/type extension
-APIs, custom AQF/URL helper use outside the standard web transport, and direct
-lower-level `http`/`sse`/`web` APIs without the standard preset. Core reference
-notes are in [core Appendix A](specification.md#appendix-a-reference-implementation-note);
+`getSupport` and its modes are TGP v1 features. Reference defaults and knobs
+(client URL 2000; server URL 8192; AQF parser limits 32768 chars / 4096 values /
+depth 128; stringify depth 512; quoted messages) describe current reference
+behavior and may change. Core reference notes are in
+[core Appendix A](specification.md#appendix-a-reference-implementation-note);
 codec notes are in [codec Appendix A](codecs.md#appendix-a-codec-reference-implementation-note).

@@ -23,7 +23,7 @@
   OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
   SOFTWARE.
 
-  Modifications for ts-api:
+  Modifications:
   - AQF-only (options AQF: true, noEmptyComposite: true built in), with no
     prototype patching and no generic options/callback machinery.
   - Fixes upstream `!-` decoding: it now unescapes to a literal "-", so strings

@@ -22,9 +22,6 @@ envelope) plus the optional discovery field `codec`. The
 `getSupport` and AQF-encoded `GET` requests for read endpoints (`query` and
 `stream`).
 
-**Reference implementation:** `@dldc/ts-api` standard preset
-([Appendix A](#appendix-a-reference-implementation-note)).
-
 Schema authoring languages, parsers, validation engines, resolver systems, HTTP
 frameworks and routing layers are implementation details outside this protocol.
 
@@ -37,9 +34,9 @@ The key words **MUST**, **MUST NOT**, **REQUIRED**, **SHALL**, **SHALL NOT**,
 RFC 2119 and RFC 8174 when written in capitals. Unless a rule names a side
 explicitly, it applies to both servers and clients.
 
-Paragraphs labelled **Reference implementation:** describe current
-`@dldc/ts-api` behavior. They are informative unless normative text explicitly
-makes them a requirement.
+Paragraphs labelled **Reference implementation:** describe current reference
+implementation/package behavior. They are informative unless normative text
+explicitly makes them a requirement.
 
 ### 1.2 Data model conventions
 
@@ -117,8 +114,8 @@ A TGP interaction has five steps:
    `{ message, code? }` payloads, possibly codec-aware, or an SSE `error` event.
 
 The package client exports `getDiscovery`, `execQuery`, `execMutation`,
-`execStream`, `parseDiscovery` and `fetchDiscovery` (see §5.3). The direct
-execution helpers use only the options passed to them.
+`execStream`, `parseDiscovery`, `fetchDiscovery`, `query` and `queryToObject`
+(see §5.3). The direct execution helpers use only the options passed to them.
 
 ## 3. Describing an API with the typed graph
 
@@ -393,10 +390,11 @@ The `typed-graph-protocol/client` subpath exports
 `getDiscovery(baseUrl, options?)` (`TGPDiscoveryOptions`: `init?`), the direct
 functions `execQuery(baseUrl, path, args?, options?)`, `execMutation(...)` and
 `execStream(...)` (`TGPExecOptions`: `codec?`, `getMode?`, `temporal?`,
-`maxDepth?`, `maxNodes?`, `init?`), plus `parseDiscovery(value)` and
-`fetchDiscovery(baseUrl, init?)`. The package root re-exports all of these, and
-`./discovery` exports only the discovery/API tree types and
-`TGP_PROTOCOL_VERSION`.
+`maxDepth?`, `maxNodes?`, `init?`), plus `parseDiscovery(value)`,
+`fetchDiscovery(baseUrl, init?)`, `query()`, `queryToObject(q)` and their
+builder types/symbols. The package root re-exports all of these plus
+`serializeApiTree(api)`, and `./discovery` exports only the discovery/API tree
+types and `TGP_PROTOCOL_VERSION`.
 
 When a client fetches discovery, it sends `GET` to the base URL and validates
 plain JSON. In the reference transport it sends `Accept: application/json`
@@ -743,7 +741,7 @@ Under the default `"json"` codec, these use ordinary JSON serialization:
 lose their runtime type. In all of these cases the runtime type is lost unless
 the value happens to serialize to the same JSON shape.
 
-In the reference preset, standard builtins are validation-only: they validate
+In the reference implementation, standard builtins are validation-only: they validate
 runtime instances, while wire encoding is performed by the selected codec
 (`"json"` or `"web"`) from the runtime values. Runtime `undefined` is not a
 schema builtin. Ordinary JSON drops it as an object property, turns it into
@@ -963,33 +961,21 @@ These are ideas for future versions, not v1 behavior:
 
 ## Appendix A. Reference implementation note
 
-Checked against the `@dldc/ts-api` standard preset:
+Reference behavior summary:
 
-- **API tree extraction:** `src/core/shared/api.ts`,
-  `src/core/server/extract.ts` (`extractApi`); standard discovery:
-  `src/standard/server.ts` (`handleStandard`, `createStandardDiscovery`),
-  `src/standard/types.ts`, `src/standard/client.ts` (`fetchDiscovery`,
-  `createStandardClient`).
-- **Web transport and HTTP/SSE/path helpers:** `src/transports/web/server.ts`,
-  `client.ts`, `helpers/path.ts`; shared errors/HTTP/SSE:
-  `src/transports/core/{errors,http,sse,client}.ts`; default body constant:
-  `src/transports/web/constants.ts`. GET/AQF helpers are listed in the
-  [URL encoding appendix](url-encoding.md#appendix-a-url-encoding-reference-implementation-note).
-- **Builtins schema:** `src/transports/web/builtins.ts` (`webBuiltins`, aliased
-  as `standardBuiltins` in `src/standard/codecs.ts`), and
-  `src/core/server/builtins.ts`. Codec wire behavior is in the
+- **API tree extraction and discovery:** the reference implementation walks
+  `entries`, resolves aliases and generic arguments to concrete
+  interfaces/objects, and serves discovery from the same in-memory API tree.
+- **HTTP transport and helpers:** it serves endpoints over a web transport with
+  shared HTTP, SSE, error and path/URL helpers. GET/AQF behavior is summarized in
+  the [URL encoding appendix](url-encoding.md#appendix-a-url-encoding-reference-implementation-note).
+- **Builtins and codecs:** standard builtins validate runtime instances, while
+  the selected codec performs wire encoding. Codec wire behavior is in the
   [codec appendix](codecs.md#appendix-a-codec-reference-implementation-note).
 
 Reference defaults and leniencies noted here (1 MiB body limit; in-memory
 server discovery/API cache; leniency on missing request `Content-Type`; quoted
-reference messages) describe current `ts-api` behavior and may change. `"json"`
+reference messages) describe current reference behavior and may change. `"json"`
 is the default plain-JSON codec (identity behavior) and `"web"` the optional
 strict envelope codec. The optional `getSupport` discovery field is a TGP v1
-addition not advertised by the `ts-api` standard preset.
-
-Non-standard `ts-api` features outside TGP v1 include TypeScript schema
-parsing/validation APIs, resolver/context/middleware APIs, custom codec/type
-extension APIs (`defineCustomType`, `customTypes`, `allowTags`, custom codec
-names) and direct lower-level `http`/`sse`/`web` transport use. They are useful
-for implementations but are not advertised through TGP v1 discovery or portable
-protocol extensions.
+feature.

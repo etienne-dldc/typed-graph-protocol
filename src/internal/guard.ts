@@ -1,4 +1,4 @@
-// Adapted from @dldc/ts-api / @dldc/zenjson depth and node guards.
+// Adapted from @dldc/zenjson depth and node guards.
 // See THIRD_PARTY_NOTICES.md.
 
 import { createCodecError } from "./codec-errors.ts";

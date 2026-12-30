@@ -1,7 +1,6 @@
-// Server-Sent Events client reader adapted from @dldc/ts-api
-// transports/core/sse.ts (MIT), with streaming line splitting that handles
-// CRLF/CR/LF across chunk boundaries, a leading UTF-8 BOM, comments and
-// multiline data fields.
+// Server-Sent Events client reader adapted from a reference implementation
+// (MIT), with streaming line splitting that handles CRLF/CR/LF across chunk
+// boundaries, a leading UTF-8 BOM, comments and multiline data fields.
 
 import { TransportError } from "./transport-errors.ts";
 
