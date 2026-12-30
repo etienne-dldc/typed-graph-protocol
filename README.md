@@ -337,15 +337,3 @@ const source = serializeApiTree(api);
 
 For local development, run `pnpm install` once, then `pnpm check`, `pnpm test`
 and `pnpm run pack`.
-
-## Relationship to the reference implementation
-
-The protocol is shaped by a reference implementation of a typed HTTP API stack.
-It covers web transport, the strict `"web"` codec, validation-only builtins and
-AQF/URL behavior. `getSupport` and its modes are TGP v1 additions that the base
-reference transport does not advertise. Schema parsing, resolver/context APIs,
-validation-library integration and package exports remain outside these specs.
-
-Reference details live in the implementation. Non-standard reference codec/type
-APIs are not TGP v1 protocol extensions and are not advertised through standard
-discovery.
