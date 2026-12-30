@@ -61,7 +61,7 @@ requirements unless normative text says so.
 | **Discovery document** | Plain JSON `{ protocolVersion: 1, api }` returned at the API base URL, plus optional companion fields `codec` and/or `get`. |
 | **Codec / Web codec** | Optional [codec](codecs.md) transform pair; v1 defines only the optional `"web"` codec. |
 | **AQF** | JSONURL AQF mode used by the optional [URL encoding specification](url-encoding.md). |
-| **Builtin** | Schema-level leaf `{ kind: "builtin", name, params }` for validation/schema vocabulary; wire encoding comes from the active encoding. |
+| **Builtin** | Schema-level leaf `{ kind: "builtin", name, params? }` for validation/schema vocabulary; `params` is optional; wire encoding comes from the active encoding. |
 | **Standard builtins** | `Date`, `BigInt`, `URL`, `RegExp` and eight `Temporal.*` names (§7). |
 | **SSE** | WHATWG Server-Sent Events (`text/event-stream`). |
 
@@ -122,16 +122,20 @@ Rules TypeScript cannot express:
 - `ApiLiteralType` represents `null` as `{ kind: "literal", value: null }`.
   `ApiNullableType` means `type` or `null`; the reference extractor wraps a
   sole non-null union member directly or wraps the remaining `union`.
-  `union.types` order is preserved. `ref.params` and `builtin.params` hold
-  positional generic arguments (`[]` when none); references resolve against
-  `ApiTree.types`. Registered builtin references are emitted as `builtin`;
-  `ref` identifies declared type references. Function types may appear in
-  declared type properties; endpoints in `entries` use `ApiEndpoint` nodes.
-- `ApiTypeDeclaration.parameters` lists generic names in positional order
-  (`[]` when non-generic). `kind: "interface"` carries `properties`;
-  `kind: "alias"` carries `type`. `ApiTree.types` contains all top-level
-  declarations in the source model, including unreachable ones. Builtins are
-  embedded in `ApiType` nodes wherever referenced.
+  `union.types` order is preserved. `ref.params` and `builtin.params` are
+  optional positional generic argument arrays; an absent value means no generic
+  arguments and is equivalent to `[]`. Optional properties **SHOULD** be
+  omitted in JSON (§1.2). References resolve against `ApiTree.types`.
+  Registered builtin references are emitted as `builtin`; `ref` identifies
+  declared type references. Function types may appear in declared type
+  properties; endpoints in `entries` use `ApiEndpoint` nodes.
+- `ApiTypeDeclaration.parameters` is an optional positional array of generic
+  parameter names; an absent value means no generic parameters and is equivalent
+  to `[]`. Optional properties **SHOULD** be omitted in JSON (§1.2).
+  `kind: "interface"` carries `properties`; `kind: "alias"` carries `type`.
+  `ApiTree.types` contains all top-level declarations in the source model,
+  including unreachable ones. Builtins are embedded in `ApiType` nodes wherever
+  referenced.
 - Builtins are schema vocabulary (§7); their wire representation is determined
   by the active encoding.
 - **Reference implementation extraction:** walking `entries` resolves aliases
@@ -169,7 +173,7 @@ Minimal API tree example (derived path `["Graph", "todos", "list"]`):
               ],
               "returns": {
                 "kind": "array",
-                "items": { "kind": "ref", "name": "Todo", "params": [] }
+                "items": { "kind": "ref", "name": "Todo" }
               }
             }
           ]
@@ -181,7 +185,6 @@ Minimal API tree example (derived path `["Graph", "todos", "list"]`):
     {
       "name": "Todo",
       "kind": "interface",
-      "parameters": [],
       "properties": [
         {
           "name": "id",
@@ -571,11 +574,12 @@ according to `get` mode.
 ### 7.1 Builtins as schema vocabulary
 
 A builtin appears in `ApiTree` as an `ApiBuiltinType` node
-`{ kind: "builtin", name, params }`, with generic arguments in `params` (e.g.
-one positional `ref` type). Builtins serve validation and schema description;
-wire encoding is determined by the active encoding, and endpoint type is
-declared on `ApiEndpoint.type`. Builtins appear embedded in `ApiType` nodes
-where referenced, while `types` contains declared interfaces and aliases.
+`{ kind: "builtin", name, params? }`, with optional positional generic arguments
+in `params` (e.g. one positional `ref` type when present); absent `params` means
+no generic arguments. Builtins serve validation and schema description; wire
+encoding is determined by the active encoding, and endpoint type is declared on
+`ApiEndpoint.type`. Builtins appear embedded in `ApiType` nodes where
+referenced, while `types` contains declared interfaces and aliases.
 
 ### 7.2 Standard builtins
 
