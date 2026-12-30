@@ -123,7 +123,7 @@ export interface DiscoveryV1 {
   codec?: TGPCodecName;
   /**
    * Optional getSupport advertisement for read endpoints (query and stream).
-   * When absent, clients treat it as `"never"`.
+   * When absent, clients treat it as `"emptyOnly"`.
    */
   getSupport?: TGPGetMode;
 }

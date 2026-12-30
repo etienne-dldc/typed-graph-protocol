@@ -15,10 +15,10 @@ positional argument array in a `POST` body, and receives a JSON result or an
 SSE stream. Discovery and a rich client package are convenient, but neither is
 required for a direct call.
 
-**Companions:** the [codec specification](codecs.md) defines the closed codec
+**Companions:** the [codec specification](web-codecs.md) defines the closed codec
 names `"json"` (the default plain-JSON behavior) and `"web"` (an optional strict
 envelope) plus the optional discovery field `codec`. The
-[URL encoding specification](url-encoding.md) adds the optional discovery field
+[URL encoding specification](get-url-encoding.md) adds the optional discovery field
 `getSupport` and AQF-encoded `GET` requests for read endpoints (`query` and
 `stream`).
 
@@ -60,7 +60,7 @@ explicitly makes them a requirement.
   gives `["Graph", "todos", "list"]`. Every path segment is a namespace or
   endpoint `name` and uses the same character rules.
 - Body limits are measured in UTF-8 bytes. URL limits and GET encoding are
-  defined in the [URL encoding specification](url-encoding.md). Unless stated
+  defined in the [URL encoding specification](get-url-encoding.md). Unless stated
   otherwise, a "non-empty string" means a string containing at least one
   non-whitespace character.
 
@@ -76,8 +76,8 @@ explicitly makes them a requirement.
 | **Endpoint type** | `query` (read), `mutation` (write) or `stream` (read), declared by `ApiEndpoint.type`. |
 | **Plain-JSON base** | The default `"json"` codec behavior: ordinary JSON values over `POST`, with no envelope transform. |
 | **Discovery document** | Plain JSON `{ protocolVersion: 1, api }` returned at the API base URL, optionally extended with `codec` and/or `getSupport`. |
-| **Codec** | A closed v1 name: `"json"` (default plain-JSON identity) or `"web"` (optional strict envelope). See the [codec specification](codecs.md). |
-| **AQF** | The JSONURL AQF mode used by the optional [URL encoding specification](url-encoding.md). |
+| **Codec** | A closed v1 name: `"json"` (default plain-JSON identity) or `"web"` (optional strict envelope). See the [codec specification](web-codecs.md). |
+| **AQF** | The JSONURL AQF mode used by the optional [URL encoding specification](get-url-encoding.md). |
 | **Builtin** | A schema-level leaf `{ kind: "builtin", name, params? }` describing a standard or custom schema type. Its wire encoding comes from the selected codec. |
 | **Standard builtins** | `Date`, `BigInt`, `URL`, `RegExp` and eight `Temporal.*` names (§7). |
 | **SSE** | WHATWG Server-Sent Events over `text/event-stream`. |
@@ -93,7 +93,7 @@ A TGP interaction has five steps:
    `getSupport`. Discovery is never codec-wrapped or AQF-encoded.
 3. **Choose endpoint, codec and GET mode.** A client can call directly when it
    knows the endpoint path, call form (`query`, `mutation` or `stream`), codec
-   (`"json"` by default, or `"web"`) and GET mode (`"never"` by default). It does
+   (`"json"` by default, or `"web"`) and GET mode (`"emptyOnly"` by default). It does
    not have to fetch or validate discovery or the `ApiTree` first. A client that
    does fetch discovery only needs the top-level fields and the ability to walk
    `children` by `name`; it does not need to validate every schema detail.
@@ -293,11 +293,11 @@ Protocol error messages are fixed strings in JSON error payloads unless noted:
 | Endpoint | When | Status | `message` |
 | --- | --- | --- | --- |
 | `query` | `Accept` contains `text/event-stream` | `406` | `Only stream endpoints can be streamed` |
-| `query` | Method is not `POST` in `"never"`/absent GET mode | `405` | `Query endpoints only accept POST requests` |
+| `query` | Method is not `POST` in `"never"` GET mode | `405` | `Query endpoints only accept POST requests` |
 | `query` | Method is not `GET`/`POST` in a GET-capable mode | `405` | `Query endpoints only accept GET or POST requests` |
 | `mutation` | Method is not `POST` | `405` | `Mutation endpoints only accept POST requests` |
 | `mutation` | `Accept` contains `text/event-stream` | `406` | `Only stream endpoints can be streamed` |
-| `stream` | Method is not `POST` in `"never"`/absent GET mode | `405` | `Stream endpoints only accept POST requests` |
+| `stream` | Method is not `POST` in `"never"` GET mode | `405` | `Stream endpoints only accept POST requests` |
 | `stream` | Method is not `GET`/`POST` in a GET-capable mode | `405` | `Stream endpoints only accept GET or POST requests` |
 | `stream` | Missing streaming `Accept` (`GET` or `POST`) | `406` | `Stream endpoints must be called with Accept: text/event-stream` |
 
@@ -367,12 +367,12 @@ The rules are:
   carries the API graph plus optional companion fields; codec details, tags,
   endpoint-type vocabulary, builtins vocabulary and protocol framing are fixed
   by the protocol version.
-- Companion fields are optional. The [codec specification](codecs.md)
+- Companion fields are optional. The [codec specification](web-codecs.md)
   contributes `codec: "json" | "web"`: absent means `"json"`, and explicit
   `"json"` is valid and equivalent to omitting it. The
-  [URL encoding specification](url-encoding.md#2-discovery-field-getsupport)
+  [URL encoding specification](get-url-encoding.md#2-discovery-field-getsupport)
   contributes `getSupport: "never" | "emptyOnly" | "urlEncoded"`: absent means
-  `"never"`, and explicit `"never"` is allowed. Both may appear together as
+  `"emptyOnly"`, and explicit `"never"` is allowed. Both may appear together as
   `{ protocolVersion, getSupport, codec, api }`. A core client **MUST NOT**
   require either field.
 - For forward compatibility, clients **MUST** accept unknown top-level fields
@@ -384,7 +384,7 @@ The rules are:
 
 Direct calls do not fetch or validate discovery. They use only the configured
 options: `TGPExecOptions.codec` (default `"json"`, plain JSON) and `getMode`
-(default `"never"`). They never query or refetch discovery.
+(default `"emptyOnly"`). They never query or refetch discovery.
 
 The `typed-graph-protocol/client` subpath exports
 `getDiscovery(baseUrl, options?)` (`TGPDiscoveryOptions`: `init?`), the direct
@@ -413,14 +413,14 @@ Validate in this order. Companion fields are checked when present, before
 2. Missing `protocolVersion` → `Invalid TGP discovery document: missing protocolVersion`
 3. Non-number `protocolVersion` → `Invalid TGP discovery document: protocolVersion must be a number`
 4. A number other than `1` → `Unsupported TGP protocol version <n> (expected 1)`
-5. Invalid `codec` (when the codec extension is implemented) → `Invalid TGP discovery document: codec must be a non-empty string` or `Unsupported codec "<name>" (expected "json" or "web")` (see [codec validation](codecs.md#23-validating-discovery-and-choosing-direct-call-codecs))
+5. Invalid `codec` (when the codec extension is implemented) → `Invalid TGP discovery document: codec must be a non-empty string` or `Unsupported codec "<name>" (expected "json" or "web")` (see [codec validation](web-codecs.md#23-validating-discovery-and-choosing-direct-call-codecs))
 6. Invalid `getSupport` → `Invalid TGP discovery document: getSupport must be "never", "emptyOnly" or "urlEncoded"`
 7. `api` missing, or not an object with array `entries` and `types` → `Invalid TGP discovery document: missing api tree`
 
 Absent `codec` selects the default `"json"` plain-JSON behavior.
 `parseDiscovery` preserves an absent `codec` field while treating it as
 `"json"`; a present `codec` is validated and may be `"json"` or `"web"`, with
-`"json"` equivalent to omitted. Absent `getSupport` defaults to `"never"`; a
+`"json"` equivalent to omitted. Absent `getSupport` defaults to `"emptyOnly"`; a
 present `getSupport` **MUST** be exactly one of the three allowed values. Clients
 need not validate `api` nodes, types, paths, builtins or other schema details;
 discovery `api` is server-authoritative metadata.
@@ -499,10 +499,10 @@ The details behind that summary:
   `TGPExecOptions.codec` (default `"json"`), and never derive the codec from
   discovery.
 - **GET mode.** A server uses configured/advertised `getSupport` (absent means
-  `"never"`). Direct calls use the passed `TGPExecOptions.getMode` and never
+  `"emptyOnly"`). Direct calls use the passed `TGPExecOptions.getMode` and never
   fetch discovery. GET behavior applies only to read endpoints (`query` and
   `stream`); its rules and limits live in the
-  [URL encoding specification](url-encoding.md).
+  [URL encoding specification](get-url-encoding.md).
 - **Positional arguments.** `args` is a JSON array in endpoint argument order.
   For `POST`, the body is that positional array serialized as JSON for `"json"`,
   or `JSON.stringify(codec.encode(args))` when `"web"` is active. The endpoint
@@ -613,7 +613,7 @@ The reference server processes requests in this order:
    - For optional GET query modes on read endpoints (`query` and `stream`),
      check the full URL length (`414`), then handle `emptyOnly` empty-query
      behavior or `urlEncoded` AQF parse/decode/array validation
-     ([URL encoding specification](url-encoding.md)).
+     ([URL encoding specification](get-url-encoding.md)).
 4. Handle argument-read failures: `413` and `414` always return JSON with their
    status, even for streams. Other failures return an SSE `200` `error` event if
    streaming was requested, otherwise JSON `400`.
@@ -638,7 +638,7 @@ The reference server processes requests in this order:
 | `413` | endpoint | POST body exceeds `maxBodyBytes`: `message: "Request body exceeds the maximum size of <N> bytes"`, `code: "PayloadTooLarge"`. Always JSON, even for streams. |
 | `500` | endpoint/SSE | Resolver exception, invalid output or encoding/serialization failure; `code` is included if the error has one. |
 
-The [URL encoding specification](url-encoding.md) adds `414` (`UriTooLong`) for
+The [URL encoding specification](get-url-encoding.md) adds `414` (`UriTooLong`) for
 GET URL length violations on read endpoints; it does not apply to the core
 POST-only transport.
 
@@ -664,7 +664,7 @@ SSE `error` event carries the same payload.
 Default `"json"` encoding serializes `JSON.stringify(payload)`. If that fails,
 the server falls back to `{"message":"Internal server error"}` while preserving
 the HTTP status. With `"web"` active, use codec-aware encoding with safe fallback
-([codec error handling](codecs.md#6-errors-with-codecs)). Discovery errors use
+([codec error handling](web-codecs.md#6-errors-with-codecs)). Discovery errors use
 plain JSON; endpoint error encoding applies to endpoint errors.
 
 **Client handling of non-2xx responses:** the base client reads the response
@@ -676,7 +676,7 @@ values and uses the parsed value as `body`. The transport error carries
 SSE `error` events use the same parse and extraction but have no HTTP `status`;
 an empty payload yields `Stream error`. With `"web"` active, use codec-aware
 parsing with safe raw-JSON fallback
-([codec error handling](codecs.md#6-errors-with-codecs)).
+([codec error handling](web-codecs.md#6-errors-with-codecs)).
 
 ### 6.8 Limits and request sizes
 
@@ -688,8 +688,8 @@ The server body limit is `maxBodyBytes = 1 MiB` (`1,048,576` UTF-8 bytes),
 measured against the declared `Content-Length` when present and against the
 actual streamed bytes. Exceeding it returns `413` `PayloadTooLarge` JSON. The
 comparison is strict greater-than (`>`). GET/AQF limits are in the
-[URL encoding specification](url-encoding.md); codec depth/node limits are in
-the [codec specification](codecs.md).
+[URL encoding specification](get-url-encoding.md); codec depth/node limits are in
+the [codec specification](web-codecs.md).
 
 For `POST` requests, the reference server first checks the declared numeric
 `Content-Length` against `maxBodyBytes`, then streams the body and rejects as
@@ -700,7 +700,7 @@ Malformed path percent-encoding in a request URL is a server error in the
 reference implementation; clients must send encoded path segments. `POST`
 requests ignore the URL query string for arguments. GET query handling applies
 to read endpoints (`query` and `stream`) and follows the
-[URL encoding specification](url-encoding.md) according to the server's
+[URL encoding specification](get-url-encoding.md) according to the server's
 `getSupport` mode.
 
 ## 7. Builtins and schema values
@@ -746,7 +746,7 @@ runtime instances, while wire encoding is performed by the selected codec
 (`"json"` or `"web"`) from the runtime values. Runtime `undefined` is not a
 schema builtin. Ordinary JSON drops it as an object property, turns it into
 `null` in arrays and cannot represent it at the root. The
-[codec specification](codecs.md#7-builtin-wire-representation) defines both
+[codec specification](web-codecs.md#7-builtin-wire-representation) defines both
 `"json"` and `"web"` wire representations.
 
 ### 7.3 Custom builtins and representability
@@ -761,10 +761,10 @@ Values **MUST** be representable by the selected codec:
 - Default `"json"` follows ordinary JSON serialization. Non-JSON values can
   lose their runtime type (for example, a class instance becomes a plain object)
   and then fail schema/type expectations; `BigInt` and cycles can fail
-  serialization ([codec default behavior](codecs.md#4-default-codec-json)).
+  serialization ([codec default behavior](web-codecs.md#4-default-codec-json)).
 - `"web"` supports only plain JSON values and the seven fixed tagged runtime
   types. Unsupported values throw `CodecErreur`, surfaced as `500` or a stream
-  error event ([web codec](codecs.md#5-optional-codec-web)).
+  error event ([web codec](web-codecs.md#5-optional-codec-web)).
 
 The wire vocabulary is `"json"` plain JSON or `"web"` codec envelopes. Builtin
 names such as `Point` identify schema vocabulary only; non-standard custom wire
@@ -798,7 +798,7 @@ endpoint nodes, and the endpoint-type, tag, HTTP and SSE vocabularies are fixed
 by the version rather than repeated in every document. The codec extension
 allows optional `codec` with closed values `"json"` (default, equivalent to
 omission) or `"web"`. The URL extension adds optional `getSupport` (absent means
-`"never"`).
+`"emptyOnly"`).
 
 Versioning is independent of cache headers. Server caching is optional; the
 reference caches discovery in memory per engine/codec identity and emits no
@@ -839,7 +839,9 @@ A conforming core server must satisfy all of the following:
   requests (`POST` or `GET`) **MUST** send `Accept: text/event-stream` and return
   SSE. Violations produce `405`/`406` before execution. With the URL encoding
   extension, `GET` is allowed for read endpoints (`query` and `stream`) according
-  to `getSupport`; `mutation` stays `POST`-only.
+  to `getSupport`; `mutation` stays `POST`-only. A server wanting POST-only read
+  endpoints **MUST** advertise explicit `"never"`; omitted `getSupport` means
+  default `"emptyOnly"`.
   Companion GET widening and AQF rules follow the URL encoding conformance
   rules; stream `GET` argument failures follow core stream error rules, with
   pre-stream `405`/`406`/`413`/`414` errors returning JSON.
@@ -870,7 +872,7 @@ A conforming core client must satisfy all of the following:
 - **Do not require discovery for direct calls.** **MUST NOT** require fetching
   discovery or validating `ApiTree` before a direct call. Direct calls use a
   known derived path and call form plus passed `TGPExecOptions` (`codec`
-  `"json"` default plain JSON or `"web"`; `getMode` default `"never"`). Package
+  `"json"` default plain JSON or `"web"`; `getMode` default `"emptyOnly"`). Package
   direct functions `execQuery`/`execMutation`/`execStream` use only passed
   options and never fetch or refetch discovery after errors.
 - **Support the codec names.** **MUST** support closed v1 codec names `"json"`
@@ -882,7 +884,7 @@ A conforming core client must satisfy all of the following:
   parse plain JSON and reject malformed documents or non-1 `protocolVersion`.
   Validate `protocolVersion`, then `codec` when present (`"json"` or `"web"` per
   the codec spec; exact messages in §5.3), then `getSupport` when present
-  (`"never"`/`"emptyOnly"`/`"urlEncoded"`, absent `"never"`, exact error message
+  (`"never"`/`"emptyOnly"`/`"urlEncoded"`, absent `"emptyOnly"`, exact error message
   in §5.3), then `api`. `parseDiscovery` preserves an absent `codec` field and
   treats it as `"json"`. It need not validate `api` nodes, types, paths,
   builtins or schema details.
@@ -904,7 +906,7 @@ A conforming core client must satisfy all of the following:
   bodies containing the positional arguments array (plain `"json"` or `"web"`
   encoded) with `Content-Type: application/json`. Read `GET` requests send no
   body and encode arguments in the URL query per the
-  [URL encoding specification](url-encoding.md). Parse JSON responses for
+  [URL encoding specification](get-url-encoding.md). Parse JSON responses for
   query/mutation, and SSE per WHATWG for streams (default/`event: message` items;
   `error` events as errors).
 - **Handle errors and distrust metadata.** **MUST** handle HTTP errors by
@@ -919,8 +921,8 @@ A conforming core client must satisfy all of the following:
   `options.init`; direct functions never fetch or refetch discovery. The core
   defines no client discovery cache, refresh API or endpoint-triggered refetch.
 - **Implement extensions fully.** Codec or URL encoding extensions **MUST** also
-  satisfy [codec conformance](codecs.md#8-codec-conformance) and
-  [URL encoding conformance](url-encoding.md#7-url-encoding-conformance).
+  satisfy [codec conformance](web-codecs.md#8-codec-conformance) and
+  [URL encoding conformance](get-url-encoding.md#7-url-encoding-conformance).
 
 ### 8.5 Security and operational notes
 
@@ -968,10 +970,10 @@ Reference behavior summary:
   interfaces/objects, and serves discovery from the same in-memory API tree.
 - **HTTP transport and helpers:** it serves endpoints over a web transport with
   shared HTTP, SSE, error and path/URL helpers. GET/AQF behavior is summarized in
-  the [URL encoding appendix](url-encoding.md#appendix-a-url-encoding-reference-implementation-note).
+  the [URL encoding appendix](get-url-encoding.md#appendix-a-url-encoding-reference-implementation-note).
 - **Builtins and codecs:** standard builtins validate runtime instances, while
   the selected codec performs wire encoding. Codec wire behavior is in the
-  [codec appendix](codecs.md#appendix-a-codec-reference-implementation-note).
+  [codec appendix](web-codecs.md#appendix-a-codec-reference-implementation-note).
 
 Reference defaults and leniencies noted here (1 MiB body limit; in-memory
 server discovery/API cache; leniency on missing request `Content-Type`; quoted

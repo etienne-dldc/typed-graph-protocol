@@ -27,7 +27,7 @@ server with `"getSupport": "urlEncoded"` can accept:
   `{"json":[10]}` and then to `[10]`.
 
 **Core:** [docs/specification.md](specification.md). **Companion:**
-[docs/codecs.md](codecs.md) defines the codec names `"json"` (default) and
+[docs/web-codecs.md](web-codecs.md) defines the codec names `"json"` (default) and
 `"web"`. Normative language and data-model conventions follow
 [core §1](specification.md#12-data-model-conventions).
 
@@ -53,8 +53,8 @@ Read endpoints still accept `POST` in every mode, and `mutation` remains
 `Accept: application/json` by default; stream GET requests require
 `Accept: text/event-stream` and return SSE. Discovery is optional for calls:
 direct callers supply `TGPExecOptions.codec` (default `"json"`) and
-`TGPExecOptions.getMode` (default `"never"`) plus the encoding choice without
-fetching discovery.
+`TGPExecOptions.getMode` (default `"emptyOnly"`) plus the encoding choice
+without fetching discovery.
 
 The codec companion is unchanged: it does not alter codec rules (`"json"` default
 plain JSON or optional `"web"`), endpoint types, API tree shape, results, stream
@@ -68,7 +68,7 @@ eligible for `getSupport`; `mutation` is a write and is always `POST`-only. A
 combined discovery document may look like
 `{ protocolVersion, getSupport, codec, api }`. Core-only servers emit only
 `protocolVersion` and `api`; servers implementing this extension advertise a
-valid `getSupport` or omit it to mean `"never"`.
+valid `getSupport` or omit it to mean `"emptyOnly"`.
 
 ## 2. Discovery field: getSupport
 
@@ -88,12 +88,13 @@ endpoints (`query` and `stream`):
 
 ### 2.1 What the modes mean
 
-- **`"never"` or absent:** GET is unsupported. Read endpoints are `POST`-only,
+- **`"never"`:** GET is unsupported. Read endpoints are `POST`-only,
   with the core `405` messages: `Query endpoints only accept POST requests`
   for query and `Stream endpoints only accept POST requests` for stream.
-- **`"emptyOnly"`:** GET is allowed only for zero-argument read endpoints, whose
-  arguments array is empty. The client sends `GET <endpointUrl>` with no query
-  string; non-empty arguments use `POST`. The server accepts GET only with an
+- **`"emptyOnly"` (default when `getSupport` is omitted):** GET is allowed only
+  for zero-argument read endpoints, whose arguments array is empty. The client
+  sends `GET <endpointUrl>` with no query string; non-empty arguments use `POST`.
+  The server accepts GET only with an
   absent or empty query string and **MUST** reject a non-empty query string with
   message `GET requests in emptyOnly mode must not include a query string`
   (`query` returns a `400` JSON error `{ message, code? }`; `stream` reports an
@@ -108,17 +109,18 @@ endpoints (`query` and `stream`):
 - `getSupport`, when present, **MUST** be exactly one of the three strings.
   Otherwise clients **MUST** reject discovery with
   `Invalid TGP discovery document: getSupport must be "never", "emptyOnly" or "urlEncoded"`.
-  Absent is valid and means `"never"`. Servers **MUST NOT** advertise any other
-  value.
+  Absent is valid and means `"emptyOnly"`. Servers **MUST NOT** advertise any
+  other value.
 - Core-only servers **MUST** emit only `protocolVersion` and `api`. Servers
-  implementing this extension **MAY** emit explicit `"never"` or a valid mode.
-  A server implementing both companions may emit the combined shape above.
+  implementing this extension **MAY** emit explicit `"never"` or a valid mode;
+  a server wanting POST-only **MUST** advertise explicit `"never"`. A server
+  implementing both companions may emit the combined shape above.
 - Validation order is `protocolVersion`, then `codec` when present, then
   `getSupport` when present, then `api`
   ([core §5.3](specification.md#53-validating-discovery-on-the-client)).
   `getSupport` does not apply to discovery requests themselves.
 - Direct callers configure GET mode out of band with the npm package's
-  `TGPExecOptions.getMode?: TGPGetMode` (default `"never"`). The discovery field
+  `TGPExecOptions.getMode?: TGPGetMode` (default `"emptyOnly"`). The discovery field
   is `getSupport`; the client option is `getMode`. Do not confuse them.
 - `execQuery(baseUrl, path, args?, options?)` and `execStream(...)` use only the
   passed `getMode` and never fetch discovery or derive mode from metadata.
@@ -130,8 +132,8 @@ endpoints (`query` and `stream`):
   `Accept: application/json` by default. Stream requests require
   `Accept: text/event-stream` and return SSE for both `GET` and `POST`.
 - Clients **MAY** always choose `POST` instead of `GET`, even when the advertised
-  mode allows GET. Direct callers choose `"emptyOnly"` or `"urlEncoded"`
-  explicitly to use GET.
+  mode allows GET. Direct callers default to `"emptyOnly"`, choose `"never"` for
+  POST-only, or choose `"urlEncoded"` for URL-encoded arguments.
 
 The `getSupport` discovery field is a TGP v1 feature (Appendix A).
 
@@ -285,7 +287,7 @@ Examples: `parse("-0")` → `-0` (number);
 Clients implementing this extension **MUST** honor the active GET mode for read
 endpoints (`query` and `stream`) and **MAY** always choose `POST` instead of
 `GET`. `mutation` is always `POST` per core. The active client mode comes only
-from `TGPExecOptions.getMode?: TGPGetMode` (default `"never"`). `execQuery` and
+from `TGPExecOptions.getMode?: TGPGetMode` (default `"emptyOnly"`). `execQuery` and
 `execStream` use the passed `getMode` and never fetch discovery or use discovery
 metadata; `execMutation` always uses `POST`. The selected codec comes only from
 `TGPExecOptions.codec` (`"json"` default plain JSON or `"web"` strict envelope)
@@ -295,7 +297,7 @@ For a read endpoint, selection works like this. Query requests must accept JSON,
 and the package client sends `Accept: application/json` by default. Stream
 requests require `Accept: text/event-stream` and expect an SSE response.
 
-1. If the mode is `"never"`/absent, or the client chooses `POST`, use core `POST`
+1. If the mode is `"never"`, or the client chooses `POST`, use core `POST`
    with the selected codec applied once to the arguments. Query sends the
    package default `Accept: application/json`; stream sends
    `Accept: text/event-stream` and expects SSE.
@@ -348,7 +350,7 @@ the already-encoded value.
 
 Servers honor the configured or advertised `getSupport` for read endpoints
 (`query` and `stream`). `mutation` remains `POST`-only, and core endpoint-type
-transport rules still apply. In `"never"`/absent mode:
+transport rules still apply. In `"never"` mode:
 
 - `query` is `POST`-only and returns `405`
   `Query endpoints only accept POST requests`.
@@ -377,16 +379,17 @@ Stream requests (`GET` or `POST`) always require
 `Stream endpoints must be called with Accept: text/event-stream`.
 
 Check order follows [core §4.3](specification.md#43-error-wording-and-check-order).
-For `stream`, the method is checked before streaming, so in `"never"`/absent
-mode a `GET` stream returns `405`; in GET-capable modes a method-allowed stream
+For `stream`, the method is checked before streaming, so in `"never"` mode a
+`GET` stream returns `405`; in GET-capable modes a method-allowed stream
 with the wrong `Accept` returns `406`. Endpoint-type checks run before argument
 decode and URL-limit checks.
 
 ### 6.2 Decoding GET by mode
 
-- **`"never"`/absent:** GET is rejected with core `405`, using the POST-only
-  method messages above.
-- **`"emptyOnly"`:** an absent or empty query string yields arguments `[]`
+- **`"never"`:** GET is rejected with core `405`, using the POST-only method
+  messages above.
+- **`"emptyOnly"` (the default):** an absent or empty query string yields
+  arguments `[]`
   without AQF or codec decoding. A non-empty query string **MUST** be rejected
   with `GET requests in emptyOnly mode must not include a query string`. For
   `query`, this is a `400` JSON error `{ message, code? }`; for `stream`, it
@@ -450,16 +453,17 @@ string for arguments
 A server implementing this extension, in addition to core, must satisfy:
 
 - **Advertise `getSupport` correctly.** **MUST** advertise configured `getSupport`
-  for `"emptyOnly"`/`"urlEncoded"`. `"never"` may be omitted or explicit;
-  **MUST NOT** emit other values. `getSupport` applies to read endpoints (`query`
-  and `stream`); `mutation` stays `POST`-only. Core-only servers emit only
+  for `"emptyOnly"`/`"urlEncoded"` or omit it for the default `"emptyOnly"`;
+  `"never"` **MUST** be explicit for POST-only. **MUST NOT** emit other values.
+  `getSupport` applies to read endpoints (`query` and `stream`); `mutation` stays
+  `POST`-only. Core-only servers emit only
   `protocolVersion` and `api`; both companions may emit
   `{ protocolVersion, getSupport, codec, api }`.
-- **Implement the advertised/defaulted mode.** In `"never"`/absent mode, use the
+- **Implement the advertised/defaulted mode.** In `"never"` mode, use the
   POST-only core `405` messages: `Query endpoints only accept POST requests` for
   query and `Stream endpoints only accept POST requests` for stream. In
-  `"emptyOnly"`, accept GET only with an absent/empty query (`[]`) and reject a
-  non-empty query with `GET requests in emptyOnly mode must not include a query
+  `"emptyOnly"` (the default), accept GET only with an absent/empty query (`[]`)
+  and reject a non-empty query with `GET requests in emptyOnly mode must not include a query
   string` (`query`: `400` JSON error `{ message, code? }`; `stream`: SSE `200`
   `error` event). In `"urlEncoded"`, interpret the GET query as AQF of active
   `"web"`-encoded arguments or the plain `"json"` arguments array
@@ -472,7 +476,7 @@ A server implementing this extension, in addition to core, must satisfy:
   endpoints in every mode; `mutation` remains `POST`-only. Disallowed methods
   return `405` (GET-capable modes: `Query endpoints only accept GET or POST
   requests` for query and `Stream endpoints only accept GET or POST requests`
-  for stream; core POST-only wording in `"never"`/absent mode).
+  for stream; core POST-only wording in `"never"` mode).
 - **Accept headers.** Query and mutation requests (query GET/POST and mutation
   POST) **MUST** accept `application/json`; the package client sends
   `Accept: application/json` by default. Query/mutation streaming `Accept`
@@ -498,10 +502,10 @@ A client implementing this extension, in addition to core, must satisfy:
 - **Validate discovery.** **MUST** validate discovery `getSupport`, when present,
   as exactly `"never"`, `"emptyOnly"` or `"urlEncoded"`; otherwise reject with
   `Invalid TGP discovery document: getSupport must be "never", "emptyOnly" or "urlEncoded"`.
-  Absent defaults to `"never"`. Validation order is `protocolVersion`, `codec`
+  Absent defaults to `"emptyOnly"`. Validation order is `protocolVersion`, `codec`
   when present, `getSupport` when present, then `api`.
 - **Support direct-call options.** **MUST** support direct-call
-  `TGPExecOptions.getMode?: TGPGetMode` (default `"never"`) and
+  `TGPExecOptions.getMode?: TGPGetMode` (default `"emptyOnly"`) and
   `TGPExecOptions.codec` (`"json"` default plain JSON or `"web"`). Package
   `execQuery` and `execStream` use only the passed `getMode`, never fetch
   discovery or change mode from metadata; `execMutation` always uses POST.
@@ -514,8 +518,8 @@ A client implementing this extension, in addition to core, must satisfy:
   Query/mutation streaming `Accept` remains rejected with `406`
   `Only stream endpoints can be streamed`.
 - **Choose GET and fall back as specified.** **MUST** use POST only in
-  `"never"`/absent mode. In `"emptyOnly"`, use GET only for zero-argument read
-  endpoints with no query string, and POST for non-empty arguments. In
+  `"never"` mode. In `"emptyOnly"` (the default), use GET only for zero-argument
+  read endpoints with no query string, and POST for non-empty arguments. In
   `"urlEncoded"`, encode arguments once with the selected codec (`"json"` plain
   identity or `"web"` active), and use AQF GET only if stringify succeeds, the
   URL length is within the configured client limit (reference default `2000`),
@@ -557,4 +561,4 @@ Reference behavior summary:
 depth 128; stringify depth 512; quoted messages) describe current reference
 behavior and may change. Core reference notes are in
 [core Appendix A](specification.md#appendix-a-reference-implementation-note);
-codec notes are in [codec Appendix A](codecs.md#appendix-a-codec-reference-implementation-note).
+codec notes are in [codec Appendix A](web-codecs.md#appendix-a-codec-reference-implementation-note).
