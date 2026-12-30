@@ -14,13 +14,13 @@ function selectReadRequest(
   path: string[],
   args: unknown[],
   codec: TCodec,
-  getMode: TGPGetMode,
+  getSupport: TGPGetMode,
 ): TReadRequest {
-  if (args.length === 0 && getMode !== "never") {
+  if (args.length === 0 && getSupport !== "never") {
     return { method: "GET", url: buildEndpointUrl(baseUrl, path) };
   }
   const encodedArgs = codec.encode(args);
-  if (getMode === "never" || getMode === "emptyOnly") {
+  if (getSupport === "never" || getSupport === "emptyOnly") {
     return { method: "POST", url: buildEndpointUrl(baseUrl, path), encodedArgs };
   }
   const getUrl = tryBuildGetUrl(baseUrl, path, encodedArgs, {
@@ -69,9 +69,9 @@ export async function sendQuery<T>(
   args: unknown[],
   init: RequestInit | undefined,
   codec: TCodec,
-  getMode: TGPGetMode,
+  getSupport: TGPGetMode,
 ): Promise<T> {
-  const request = selectReadRequest(baseUrl, path, args, codec, getMode);
+  const request = selectReadRequest(baseUrl, path, args, codec, getSupport);
   if (request.method === "GET") {
     return await getJson<T>(request.url, init, codec);
   }
@@ -112,9 +112,9 @@ export async function* sendStream<T>(
   args: unknown[],
   init: RequestInit | undefined,
   codec: TCodec,
-  getMode: TGPGetMode,
+  getSupport: TGPGetMode,
 ): AsyncIterable<T> {
-  const request = selectReadRequest(baseUrl, path, args, codec, getMode);
+  const request = selectReadRequest(baseUrl, path, args, codec, getSupport);
   const response = await fetchStreamResponse(request, init);
   yield* readSse<T>(response, (value) => codec.decode(value));
 }

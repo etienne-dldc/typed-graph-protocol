@@ -295,9 +295,9 @@ package built with vite-plus (`vp`). Public subpaths:
 - `./client` exports `getDiscovery(baseUrl, options?)` (`TGPDiscoveryOptions`:
   `init?`), `execQuery(baseUrl, path, args?, options?)`, `execMutation(...)`,
   `execStream(...)`, `parseDiscovery(value)` and `fetchDiscovery(baseUrl, init?)`.
-  Execution options are `TGPExecOptions`: `codec?`, `getMode?`, `temporal?`,
+  Execution options are `TGPExecOptions`: `codec?`, `getSupport?`, `temporal?`,
   `maxDepth?`, `maxNodes?` and `init?`. Defaults are `codec: "json"`,
-  `getMode: "emptyOnly"`, `Accept: application/json` for query/mutation and
+  `getSupport: "emptyOnly"`, `Accept: application/json` for query/mutation and
   `Accept: text/event-stream` for stream. It also exports the `query()` /
   `queryToObject()` builder helpers, types `TQuery`, `TQueryOf`,
   `TQueryRequest`, `TQueryDef`, `TVariables`, `TTypesBase`, the symbol
@@ -314,8 +314,8 @@ direct functions `execQuery`, `execMutation` and `execStream` never fetch
 discovery, never use discovery metadata to change codec or GET mode, and never
 refetch after an error.
 
-The discovery field is named `getSupport`; the client option is named `getMode`.
-`execQuery` and `execStream` use the configured `getMode` for read endpoints
+Both the discovery field and the client option are named `getSupport`.
+`execQuery` and `execStream` use the configured `getSupport` for read endpoints
 (default `"emptyOnly"`: zero-argument reads use `GET` with no query string, and
 non-empty arguments use `POST`; explicit `"never"` forces `POST`); `execMutation`
 always uses `POST`. Direct calls
@@ -429,7 +429,7 @@ const todos = await execQuery<Array<{ id: string; title: string }>>(
   baseUrl,
   ["Graph", "todos"],
   [10],
-  { codec: "web", getMode: "urlEncoded", init },
+  { codec: "web", getSupport: "urlEncoded", init },
 );
 const renamed = await execMutation<{ ok: boolean }>(
   baseUrl,
@@ -441,7 +441,7 @@ const events = execStream<{ id: string }>(
   baseUrl,
   ["Graph", "events"],
   [],
-  { codec: "web", getMode: "urlEncoded", init },
+  { codec: "web", getSupport: "urlEncoded", init },
 );
 // for await (const event of events) { ... }
 

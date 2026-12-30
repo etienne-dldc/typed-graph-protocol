@@ -186,20 +186,20 @@ describe("package hygiene", () => {
     const clientDiscoveryOptions: TGPDiscoveryOptions = rootDiscoveryOptions;
     const execOptions: TGPExecOptions = {
       codec: "web",
-      getMode: "urlEncoded",
+      getSupport: "urlEncoded",
       maxDepth: 4,
       maxNodes: 10,
       init: { headers: { Authorization: "Bearer test" } },
     };
     const rootExecOptions: RootTGPExecOptions = execOptions;
     const clientExecOptions: TGPExecOptions = rootExecOptions;
-    const jsonExecOptions: RootTGPExecOptions = { codec: "json", getMode: "never" };
+    const jsonExecOptions: RootTGPExecOptions = { codec: "json", getSupport: "never" };
     const clientJsonExecOptions: TGPExecOptions = jsonExecOptions;
     assertEquals(clientDiscoveryOptions.init?.method, "GET");
     assertEquals(clientExecOptions.codec, "web");
-    assertEquals(clientExecOptions.getMode, "urlEncoded");
+    assertEquals(clientExecOptions.getSupport, "urlEncoded");
     assertEquals(clientJsonExecOptions.codec, "json");
-    assertEquals(clientJsonExecOptions.getMode, "never");
+    assertEquals(clientJsonExecOptions.getSupport, "never");
     const rootMetaNode: RootTWebMetaNode = "date";
     const metaNode: TWebMetaNode = rootMetaNode;
     const nestedNode: TWebMetaNode = "bigint";
