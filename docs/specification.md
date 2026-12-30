@@ -18,13 +18,13 @@ interface Todo {
 
 interface Graph {
   /** @endpoint query */
-  list: (page: number) => Promise<Todo[]>;
+  list: (page: number) => Todo[];
 }
 ```
 
-`Promise<T>` denotes the result of a `query` or `mutation`; `AsyncIterable<T>` a `stream` of `T`
-items. Discovery `returns` stores the unwrapped payload type: `T` for a result, or the item type
-for a stream. With base URL `/api`:
+The declared function return type is the literal `returns` `ApiType`: for `query`/`mutation` the
+result type, and for `stream` the item type; the JSDoc `@endpoint` tag declares the endpoint kind.
+With base URL `/api`:
 
 ```http
 GET /api HTTP/1.1
@@ -279,17 +279,17 @@ Endpoint types are expressed here with JSDoc-style annotations:
 ```ts
 interface Graph {
   /** @endpoint query */
-  randomNumber: (max: number) => Promise<number>;
+  randomNumber: (max: number) => number;
   /** @endpoint mutation */
-  rename: (id: string, title: string) => Promise<boolean>;
+  rename: (id: string, title: string) => boolean;
   /** @endpoint stream */
-  events: () => AsyncIterable<string>;
+  events: () => string;
 }
 ```
 
-The tag declares type. As in Overview, `Promise<T>` denotes result type of `query`/`mutation`, and
-`AsyncIterable<T>` a `stream` yielding `T` items; discovery `returns` stores unwrapped payload
-`ApiType` (`T`), not the wrapper.
+The JSDoc tag declares endpoint kind. The declared function return type is the literal `returns`
+`ApiType`: for `query`/`mutation` the result type, for `stream` the item type. Discovery `returns`
+is that same unwrapped `ApiType`.
 
 Missing, non-string or unknown `type` has no v1 semantics and is non-conforming; servers **MUST NOT**
 expose such endpoints. Clients **MUST NOT** guess type from `returns`, builtins or request shape,
