@@ -273,15 +273,19 @@ function renderEndpointProperty(endpoint: ApiEndpoint, level: number): string[] 
   const lines = renderEndpointJsDoc(endpoint.comment, endpoint.type, indentation);
   const args = renderArgumentList(endpoint.arguments, level);
   const returns = renderType(endpoint.returns, level);
+  let resultType: string;
   switch (endpoint.type) {
     case "query":
     case "mutation":
+      resultType = `Promise<${returns}>`;
+      break;
     case "stream":
+      resultType = `AsyncIterable<${returns}>`;
       break;
     default:
       throw new Error(`Unsupported endpoint type ${JSON.stringify(endpoint.type)}`);
   }
-  lines.push(`${indentation}${formatPropertyKey(endpoint.name)}: ${args} => ${returns};`);
+  lines.push(`${indentation}${formatPropertyKey(endpoint.name)}: ${args} => ${resultType};`);
   return lines;
 }
 
