@@ -64,7 +64,7 @@ Both envelope forms are JSON objects with one required field and an optional `me
 
 `meta` is omitted when no tagged values occur. When present, it is the direct metadata value: either a root tag string when the entire `args` or `data` value is tagged (for example `"date"`), or a plain object mapping JSON paths relative to `args` or `data` to tag strings (for example `{ "1": "bigint" }`). Envelopes contain no fields other than the required field and optional `meta`; numbers, arrays, `null`, unknown tags, and invalid metadata paths are rejected.
 
-Tagged values are determined solely by `meta`; plain JSON strings are never interpreted as tags based on their content or shape. Encoders emit the per-type tag directly in `meta` for every tagged value, including stringified `BigInt` and Temporal values. The generic decoder does not infer types from untagged strings.
+Tagged values are determined solely by `meta`; plain JSON strings are never interpreted as tags based on their content or shape. Encoders emit the per-type tag directly in `meta` for every tagged value, including stringified `BigInt`, `RegExp` and Temporal values. The generic decoder does not infer types from untagged strings.
 
 For example, a `Date` result is encoded in a data envelope as:
 
@@ -84,6 +84,15 @@ An arguments array containing a `BigInt` is encoded in an arguments envelope as:
 }
 ```
 
+A `RegExp` result is encoded in a data envelope as:
+
+```json
+{
+  "data": "/abc/gi",
+  "meta": "regexp"
+}
+```
+
 ## Tagged values
 
 Each supported runtime type uses a fixed tag value in `meta`:
@@ -92,8 +101,8 @@ Each supported runtime type uses a fixed tag value in `meta`:
 | --- | --- | --- |
 | `Date` | `date` | Canonical ISO string |
 | `BigInt` | `bigint` | Decimal `toString()` plus trailing `n`, e.g. `"12345n"`, `"-4n"`, `"0n"` |
-| `URL` | `url` | `href` string |
-| `RegExp` | `regexp` | `{ source: string, flags: string }` |
+| `URL` | `url` | Canonical `href` string |
+| `RegExp` | `regexp` | Canonical `RegExp.prototype.toString()` string, e.g. `"/abc/gi"` |
 | `NaN`, `Infinity`, `-Infinity`, `-0` | `number` | `"NaN"`, `"Infinity"`, `"-Infinity"`, or `"NegZero"` |
 | `Temporal.Instant` | `temporal.instant` | Canonical `Temporal.Instant` string |
 | `Temporal.ZonedDateTime` | `temporal.zonedDateTime` | Canonical `Temporal.ZonedDateTime` string |
@@ -107,6 +116,8 @@ Each supported runtime type uses a fixed tag value in `meta`:
 
 For every Temporal type, the payload is the single string returned by the
 value's `toString()`. BigInt uses its decimal `toString()` with a trailing `n`.
+URL uses its canonical `href` string. RegExp uses its canonical
+`RegExp.prototype.toString()` string, with flags in `RegExp.flags` order.
 
 ## Metadata paths
 
@@ -123,7 +134,7 @@ For example, `{ a: undefined, b: 1 }` as a data value encodes as:
 
 ## Decoding
 
-Decoding validates the envelope and its direct metadata value (root tag string or path-to-tag map), then restores each tagged value using its fixed tag. Tagged payloads must use the exact string shape for their tag: a canonical Temporal string for the matching `temporal.*` tag, or the `toString()`-plus-`n` form for `bigint`. Untagged strings remain unchanged, even when they look like canonical BigInt or Temporal wire forms, and invalid envelopes, metadata, or tagged payloads reject the value rather than falling back to plain JSON.
+Decoding validates the envelope and its direct metadata value (root tag string or path-to-tag map), then restores each tagged value using its fixed tag. Tagged payloads must use the exact string shape for their tag: a canonical URL `href` string for `url`, a canonical Temporal string for the matching `temporal.*` tag, a canonical regex string for `regexp`, or the `toString()`-plus-`n` form for `bigint`. Non-canonical URL strings such as missing trailing slashes, uppercase scheme or host, or unencoded spaces are rejected. Untagged strings remain unchanged, even when they look like canonical BigInt, URL, RegExp or Temporal wire forms, and invalid envelopes, metadata, or tagged payloads reject the value rather than falling back to plain JSON.
 
 The `webCodecDecode` and `webCodecDecodeArgs` helpers expect data and arguments envelopes respectively; decoding an arguments envelope with the data decoder or vice versa rejects it. The `"json"` codec never emits `meta` and ignores a `meta` field if present without validating it.
 

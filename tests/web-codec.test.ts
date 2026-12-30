@@ -124,11 +124,25 @@ describe("strict codec round-trips", () => {
     assertEquals(restoredUrl instanceof URL, true);
     assertEquals(restoredUrl.href, url.href);
 
-    const regexp = /ab+c/gi;
-    const restoredRegExp = codecRoundTrip(regexp);
-    assertEquals(restoredRegExp instanceof RegExp, true);
-    assertEquals(restoredRegExp.source, regexp.source);
-    assertEquals(restoredRegExp.flags, regexp.flags);
+    const regexps = [/ab+c/gi, /a\/b/m, /[/]/, /(?:)/, new RegExp(""), new RegExp("a/b\nc", "mig")];
+    for (const regexp of regexps) {
+      const restoredRegExp = codecRoundTrip(regexp);
+      assertEquals(restoredRegExp instanceof RegExp, true);
+      assertEquals(restoredRegExp.source, regexp.source);
+      assertEquals(restoredRegExp.flags, regexp.flags);
+      assertEquals(restoredRegExp.toString(), regexp.toString());
+    }
+
+    const decodedEscaped = webCodecDecode({
+      data: "/a\\/b/gim",
+      meta: "regexp",
+    }) as RegExp;
+    assertEquals(decodedEscaped.toString(), "/a\\/b/gim");
+    const decodedEmpty = webCodecDecode({ data: "/(?:)/", meta: "regexp" }) as RegExp;
+    assertEquals(decodedEmpty.source, "(?:)");
+    assertEquals(decodedEmpty.flags, "");
+    const decodedClassSlash = webCodecDecode({ data: "/[/]/", meta: "regexp" }) as RegExp;
+    assertEquals(decodedClassSlash.source, "[/]");
 
     assertEquals(codecRoundTrip(Infinity), Infinity);
     assertEquals(codecRoundTrip(-Infinity), -Infinity);
@@ -171,7 +185,15 @@ describe("strict codec round-trips", () => {
       meta: "url",
     });
     assertEquals(webCodecEncode(/ab/gi), {
-      data: { source: "ab", flags: "gi" },
+      data: "/ab/gi",
+      meta: "regexp",
+    });
+    assertEquals(webCodecEncode(new RegExp("a/b", "mig")), {
+      data: "/a\\/b/gim",
+      meta: "regexp",
+    });
+    assertEquals(webCodecEncode(new RegExp("")), {
+      data: "/(?:)/",
       meta: "regexp",
     });
     assertEquals(webCodecEncode(NaN), {
@@ -764,11 +786,21 @@ describe("strict codec rejections", () => {
         ["bigint whitespace", "bigint", "1n "],
         ["url non-string", "url", 42],
         ["url invalid", "url", "not a url"],
-        ["regexp non-object", "regexp", "/a/"],
-        ["regexp missing flags", "regexp", { source: "a" }],
-        ["regexp extra field", "regexp", { source: "a", flags: "", extra: 1 }],
-        ["regexp bad flags", "regexp", { source: "a", flags: "gg" }],
-        ["regexp bad pattern", "regexp", { source: "(", flags: "" }],
+        ["url missing trailing slash", "url", "https://example.com"],
+        ["url uppercase scheme and host", "url", "HTTPS://EXAMPLE.COM/"],
+        ["url unencoded space", "url", "https://example.com/a b"],
+        ["url dot segments", "url", "https://example.com/a/../b"],
+        ["regexp non-string", "regexp", 42],
+        ["regexp object payload", "regexp", { source: "a", flags: "" }],
+        ["regexp missing closing slash", "regexp", "/a"],
+        ["regexp missing opening slash", "regexp", "a/"],
+        ["regexp empty string", "regexp", ""],
+        ["regexp bad pattern", "regexp", "/(/"],
+        ["regexp bad flags", "regexp", "/a/gg"],
+        ["regexp unknown flag", "regexp", "/a/z"],
+        ["regexp non-canonical flag order", "regexp", "/a/ig"],
+        ["regexp non-canonical empty source", "regexp", "//"],
+        ["regexp non-canonical unescaped slash", "regexp", "/a/b/"],
         ["number unknown token", "number", "42"],
         ["number legacy -0 token", "number", "-0"],
         ["number numeric", "number", 42],

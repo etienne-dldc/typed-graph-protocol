@@ -7,7 +7,7 @@ import {
   type TTemporalTypeName,
 } from "../../internal/temporal.ts";
 import { invalidCustomTypeValue } from "./errors.ts";
-import { hasExactKeys, isPlainObject, safeJson } from "./helpers.ts";
+import { safeJson } from "./helpers.ts";
 import type { TRestoreContext, TTemporalTagName, TWebTag } from "./types.ts";
 
 const BIGINT_WIRE = /^(?:0|-?[1-9][0-9]*)n$/;
@@ -265,8 +265,9 @@ export function createWebTags(temporal?: TTemporalNamespace): readonly TWebTag[]
           `Invalid serialized URL: expected a string, received ${safeJson(value)}`,
         );
       }
+      let parsed: URL;
       try {
-        return new URL(value);
+        parsed = new URL(value);
       } catch (error) {
         throw invalidCustomTypeValue(
           "url",
@@ -274,34 +275,53 @@ export function createWebTags(temporal?: TTemporalNamespace): readonly TWebTag[]
           error,
         );
       }
+      if (parsed.href !== value) {
+        throw invalidCustomTypeValue(
+          "url",
+          `Invalid serialized URL: expected canonical href, received ${JSON.stringify(value)}`,
+        );
+      }
+      return parsed;
     },
   };
 
   const regexpTag: TWebTag = {
     name: "regexp",
     check: (value) => value instanceof RegExp,
-    sanitize: (value) => ({
-      source: (value as RegExp).source,
-      flags: (value as RegExp).flags,
-    }),
+    sanitize: (value) => RegExp.prototype.toString.call(value),
     restore: (value) => {
-      if (
-        !isPlainObject(value) ||
-        !hasExactKeys(value, ["source", "flags"]) ||
-        typeof value.source !== "string" ||
-        typeof value.flags !== "string"
-      ) {
-        throw invalidCustomTypeValue("regexp", `Invalid serialized RegExp: ${safeJson(value)}`);
+      if (typeof value !== "string") {
+        throw invalidCustomTypeValue(
+          "regexp",
+          `Invalid serialized RegExp: expected a string, received ${safeJson(value)}`,
+        );
       }
+      const closingSlash = value.lastIndexOf("/");
+      if (!value.startsWith("/") || closingSlash <= 0) {
+        throw invalidCustomTypeValue(
+          "regexp",
+          `Invalid serialized RegExp: ${JSON.stringify(value)}`,
+        );
+      }
+      const source = value.slice(1, closingSlash);
+      const flags = value.slice(closingSlash + 1);
+      let parsed: RegExp;
       try {
-        return new RegExp(value.source, value.flags);
+        parsed = new RegExp(source, flags);
       } catch (error) {
         throw invalidCustomTypeValue(
           "regexp",
-          `Invalid serialized RegExp: ${safeJson(value)}`,
+          `Invalid serialized RegExp: ${JSON.stringify(value)}`,
           error,
         );
       }
+      if (RegExp.prototype.toString.call(parsed) !== value) {
+        throw invalidCustomTypeValue(
+          "regexp",
+          `Invalid serialized RegExp: expected canonical string, received ${JSON.stringify(value)}`,
+        );
+      }
+      return parsed;
     },
   };
 

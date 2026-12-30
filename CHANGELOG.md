@@ -5,6 +5,26 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.2.1] - 2026-12-30
+
+Protocol version remains `1`.
+
+### Changed
+
+- Web Codec `RegExp` values are encoded as canonical regex strings from
+  `RegExp.prototype.toString()` (for example `"/abc/gi"`) with the `"regexp"`
+  tag. Decoding strictly validates the canonical string form, including source
+  escaping and flag order.
+- Web Codec `URL` tagged payloads must be exact canonical `URL.href` strings.
+  Decoding parses the value with `new URL()` and rejects non-canonical strings,
+  such as missing trailing slashes, uppercase scheme or host, or unencoded
+  spaces.
+
+### Breaking Changes
+
+- The `"web"` codec wire payload for the `"regexp"` tag is now a canonical
+  string instead of `{ source, flags }`.
+
 ## [0.2.0] - 2026-12-30
 
 Protocol version remains `1`.

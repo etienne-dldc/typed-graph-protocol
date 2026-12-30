@@ -66,11 +66,8 @@ export interface TWebCodecOptions {
 /** Wire payload for a BigInt value: decimal `toString()` followed by `n`. */
 export type TBigIntPayload = string;
 
-/** Wire payload for a RegExp value. */
-export interface TRegExpPayload {
-  readonly source: string;
-  readonly flags: string;
-}
+/** Wire payload for a RegExp value: canonical `RegExp.prototype.toString()` string. */
+export type TRegExpPayload = string;
 
 /** Wire tokens for special number values. */
 export type TSpecialNumberToken = "NaN" | "Infinity" | "-Infinity" | "NegZero";
