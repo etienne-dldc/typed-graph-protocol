@@ -37,6 +37,8 @@ import type {
   TGPGetMode as DiscoveryGetMode,
 } from "typed-graph-protocol/discovery";
 import * as clientSubpath from "typed-graph-protocol/client";
+import * as schemaSubpath from "typed-graph-protocol/schema";
+import { serializeApiTree } from "typed-graph-protocol/schema";
 import {
   ARGS,
   PATH,
@@ -105,16 +107,16 @@ describe("package hygiene", () => {
 
   test("package exports expose root and all required subpaths", () => {
     const exportKeys = Object.keys(pkg.exports).sort();
-    assertEquals(exportKeys, [".", "./client", "./codec/web", "./discovery", "./url"]);
+    assertEquals(exportKeys, [".", "./client", "./codec/web", "./discovery", "./schema", "./url"]);
     const expected: Record<string, [string, string]> = {
       ".": ["./dist/index.d.mts", "./dist/index.mjs"],
       "./discovery": ["./dist/discovery.d.mts", "./dist/discovery.mjs"],
       "./client": ["./dist/client.d.mts", "./dist/client.mjs"],
       "./codec/web": ["./dist/codec/web.d.mts", "./dist/codec/web.mjs"],
+      "./schema": ["./dist/schema.d.mts", "./dist/schema.mjs"],
       "./url": ["./dist/url.d.mts", "./dist/url.mjs"],
     };
     assertEquals("./codec/json" in pkg.exports, false);
-    assertEquals("./schema" in pkg.exports, false);
     for (const [subpath, [types, defaultPath]] of Object.entries(expected)) {
       const entry = pkg.exports[subpath as keyof typeof pkg.exports];
       assertEquals(entry.types, types);
@@ -144,7 +146,9 @@ describe("package hygiene", () => {
     assertEquals(root.execQuery, execQuery);
     assertEquals(root.execMutation, execMutation);
     assertEquals(root.execStream, execStream);
-    assertEquals(typeof root.serializeApiTree, "function");
+    assertEquals((root as Record<string, unknown>).serializeApiTree, undefined);
+    assertEquals(typeof schemaSubpath.serializeApiTree, "function");
+    assertEquals(schemaSubpath.serializeApiTree, serializeApiTree);
     assertEquals(root.query, query);
     assertEquals(root.queryToObject, queryToObject);
     assertEquals(root.PATH, PATH);
@@ -440,7 +444,9 @@ describe("package hygiene", () => {
       assertStringIncludes(clientSource, exported);
     }
     const rootSource = readFileSync(resolve("src/index.ts"), "utf8");
-    assertStringIncludes(rootSource, "serializeApiTree");
+    assertEquals(rootSource.includes("serializeApiTree"), false);
+    const schemaSource = readFileSync(resolve("src/schema.ts"), "utf8");
+    assertStringIncludes(schemaSource, "serializeApiTree");
     const discoverySource = readFileSync(resolve("src/discovery.ts"), "utf8");
     assertEquals(discoverySource.includes("serializeApiTree"), false);
     for (const file of collectTsFiles(resolve("src/client"))) {

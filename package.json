@@ -33,6 +33,10 @@
     "./url": {
       "types": "./dist/url.d.mts",
       "default": "./dist/url.mjs"
+    },
+    "./schema": {
+      "types": "./dist/schema.d.mts",
+      "default": "./dist/schema.mjs"
     }
   },
   "publishConfig": {

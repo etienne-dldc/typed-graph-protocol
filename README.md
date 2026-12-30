@@ -288,10 +288,10 @@ data: "updated"
 package built with vite-plus (`vp`). Public subpaths:
 
 - `.` re-exports the complete public API, including `parseDiscovery`,
-  `fetchDiscovery`, `query`, `queryToObject` and the root-only
-  `serializeApiTree(api)`.
+  `fetchDiscovery`, `query` and `queryToObject`.
 - `./discovery` exports only discovery/API tree types such as `TGPDiscovery`,
   `TGPCodecName` and `TGPGetMode`, plus `TGP_PROTOCOL_VERSION`.
+- `./schema` exports `serializeApiTree(api)`.
 - `./client` exports `getDiscovery(baseUrl, options?)` (`TGPDiscoveryOptions`:
   `init?`), `execQuery(baseUrl, path, args?, options?)`, `execMutation(...)`,
   `execStream(...)`, `parseDiscovery(value)` and `fetchDiscovery(baseUrl, init?)`.
@@ -346,7 +346,7 @@ const request = queryToObject(api.Graph.todos(10));
 
 ### Serializing an API tree
 
-`serializeApiTree(api)` (exported only from the package root) converts an
+`serializeApiTree(api)` (exported from `typed-graph-protocol/schema`) converts an
 `ApiTree` into deterministic, self-contained TypeScript source with no imports.
 Every endpoint's function maps its arguments directly to its declared return or
 streamed item type, and every endpoint carries a JSDoc `@endpoint query`,
@@ -360,7 +360,8 @@ clear `Error` because quoting cannot help there. Empty trees serialize to an
 empty string.
 
 ```ts
-import { serializeApiTree, type ApiTree } from "typed-graph-protocol";
+import type { ApiTree } from "typed-graph-protocol";
+import { serializeApiTree } from "typed-graph-protocol/schema";
 
 const api: ApiTree = {
   entries: [

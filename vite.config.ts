@@ -23,6 +23,10 @@ export default defineConfig({
         replacement: resolve(root, "src/url/index.ts"),
       },
       {
+        find: "typed-graph-protocol/schema",
+        replacement: resolve(root, "src/schema.ts"),
+      },
+      {
         find: /^typed-graph-protocol$/,
         replacement: resolve(root, "src/index.ts"),
       },
@@ -69,6 +73,7 @@ export default defineConfig({
       client: "src/client/index.ts",
       "codec/web": "src/codec/web/index.ts",
       url: "src/url/index.ts",
+      schema: "src/schema.ts",
     },
     format: ["esm"],
     dts: true,

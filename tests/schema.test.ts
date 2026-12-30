@@ -2,14 +2,14 @@ import { stripTypeScriptTypes } from "node:module";
 import { describe, test } from "vite-plus/test";
 import fixture from "./fixtures/discovery-v1.json";
 import { parseDiscovery } from "typed-graph-protocol/client";
-import {
-  serializeApiTree,
-  type ApiArgument,
-  type ApiEndpoint,
-  type ApiNamespace,
-  type ApiTree,
-  type ApiType,
+import type {
+  ApiArgument,
+  ApiEndpoint,
+  ApiNamespace,
+  ApiTree,
+  ApiType,
 } from "typed-graph-protocol";
+import { serializeApiTree } from "typed-graph-protocol/schema";
 import { assertEquals, assertStringIncludes, assertThrows } from "./utils/assert.ts";
 
 const primitive = (type: "string" | "number" | "boolean"): ApiType => ({

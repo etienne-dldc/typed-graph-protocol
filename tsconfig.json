@@ -15,7 +15,8 @@
       "typed-graph-protocol/discovery": ["./src/discovery.ts"],
       "typed-graph-protocol/client": ["./src/client/index.ts"],
       "typed-graph-protocol/codec/web": ["./src/codec/web/index.ts"],
-      "typed-graph-protocol/url": ["./src/url/index.ts"]
+      "typed-graph-protocol/url": ["./src/url/index.ts"],
+      "typed-graph-protocol/schema": ["./src/schema.ts"]
     },
     "strict": true,
     "noUncheckedIndexedAccess": false,
