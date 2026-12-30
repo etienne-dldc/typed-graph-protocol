@@ -50,3 +50,17 @@ For example, a `Date` is encoded as:
   "meta": { "v": 1, "values": ["date"] }
 }
 ```
+
+## Tagged values
+
+Each supported runtime type uses a fixed tag in `meta.values`:
+
+| Runtime value | Tag | `json` payload |
+| --- | --- | --- |
+| `Date` | `date` | Canonical ISO string |
+| `BigInt` | `bigint` | `{ negative: boolean, digits: string }` |
+| `URL` | `url` | `href` string |
+| `RegExp` | `regexp` | `{ source: string, flags: string }` |
+| `NaN`, `Infinity`, `-Infinity`, `-0` | `number` | `"NaN"`, `"Infinity"`, `"-Infinity"`, or `"NegZero"` |
+| Temporal values | `temporal` | `{ kind, value }` |
+| `undefined` | `undefined` | `null` |
