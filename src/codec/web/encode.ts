@@ -2,6 +2,7 @@ import { guardDepthAndNodes, resolveGuardLimits } from "../../internal/guard.ts"
 import {
   throwCycleDetected,
   throwInvalidJsonValue,
+  throwUnsupportedObjectProperty,
   wrapCodecError,
   wrapTagError,
 } from "./errors.ts";
@@ -90,6 +91,11 @@ function sanitizeData(data: unknown, tags: readonly TWebTag[]): unknown {
   };
 
   const traverseObject = (item: Record<string, unknown>, path: string): TSanitizeNode => {
+    for (const key of Reflect.ownKeys(item)) {
+      if (typeof key === "symbol" || !Object.getOwnPropertyDescriptor(item, key)?.enumerable) {
+        throwUnsupportedObjectProperty(path, key);
+      }
+    }
     const children: Record<string, TWebMetaNode> = {};
     let hasChildren = false;
     const json: Record<string, unknown> = {};

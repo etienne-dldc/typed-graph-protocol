@@ -42,6 +42,12 @@ export function throwInvalidJsonValue(path: string, value: unknown): never {
   throwWithCause(message, { code: "InvalidJsonValue", path });
 }
 
+export function throwUnsupportedObjectProperty(path: string, key: PropertyKey): never {
+  const rendered = typeof key === "symbol" ? key.toString() : JSON.stringify(key);
+  const message = `Object at ${path} has unsupported own property ${rendered}: only enumerable string keys are allowed`;
+  throwWithCause(message, { code: "InvalidJsonValue", path });
+}
+
 export function throwCycleDetected(): never {
   const message = "Cannot sanitize cyclic data: cycle detected";
   throwWithCause(message, { code: "CycleDetected" });

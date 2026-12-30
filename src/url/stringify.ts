@@ -134,6 +134,11 @@ function stringifyValue(
       return undefined;
     }
     const record = value as Record<string, unknown>;
+    for (const key of Reflect.ownKeys(record)) {
+      if (typeof key !== "string" || !Object.getOwnPropertyDescriptor(record, key)?.enumerable) {
+        return undefined;
+      }
+    }
     const parts: string[] = [];
     for (const key of Object.keys(record)) {
       const item = stringifyValue(record[key], depth + 1, ancestors);
