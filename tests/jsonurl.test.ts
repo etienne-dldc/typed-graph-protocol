@@ -4,7 +4,6 @@ import {
   decodePath,
   encodePath,
   buildEndpointUrl,
-  jsonDeepEqual,
   JSONURL_LIMITS,
   parseJsonURL,
   stringifyJsonURL,
@@ -359,22 +358,54 @@ test("jsonurl: depth, length and value guards", () => {
 
   const cyclicArray: unknown[] = [];
   cyclicArray.push(cyclicArray);
-  assertThrows(() => stringifyJsonURL(cyclicArray), TypeError);
+  assertEquals(stringifyJsonURL(cyclicArray), undefined);
   const cyclicObject: Record<string, unknown> = {};
   cyclicObject.self = cyclicObject;
-  assertThrows(() => stringifyJsonURL(cyclicObject), TypeError);
+  assertEquals(stringifyJsonURL(cyclicObject), undefined);
 
   let tooDeepToEncode: unknown = 0;
   for (let index = 0; index < 600; index++) {
     tooDeepToEncode = [tooDeepToEncode];
   }
-  assertThrows(() => stringifyJsonURL(tooDeepToEncode), RangeError);
+  assertEquals(stringifyJsonURL(tooDeepToEncode), undefined);
 
   let nested: unknown = "leaf";
   for (let index = 0; index < 100; index++) {
     nested = [nested];
   }
   assertEquals(roundTrip(nested), nested);
+});
+
+test("jsonurl: encoding accepts only strict JSON", () => {
+  class Point {
+    constructor(public x: number) {}
+  }
+  const sparse = [1];
+  sparse[2] = 3;
+  const cyclic: Record<string, unknown> = {};
+  cyclic.self = cyclic;
+  const invalid: [string, unknown][] = [
+    ["undefined", undefined],
+    ["function", () => 1],
+    ["symbol", Symbol("s")],
+    ["bigint", 1n],
+    ["NaN", NaN],
+    ["Infinity", Infinity],
+    ["-Infinity", -Infinity],
+    ["-0", -0],
+    ["Date", new Date("2024-01-15T00:00:00.000Z")],
+    ["Map", new Map([["a", 1]])],
+    ["Set", new Set([1])],
+    ["class instance", new Point(1)],
+    ["sparse array", sparse],
+    ["array undefined", [undefined]],
+    ["object undefined", { a: undefined }],
+    ["nested undefined", { a: [undefined] }],
+    ["cycle", cyclic],
+  ];
+  for (const [label, value] of invalid) {
+    assertEquals(stringifyJsonURL(value), undefined, `expected fallback for ${label}`);
+  }
 });
 
 test("jsonurl: does not patch built-in prototypes", () => {
@@ -424,19 +455,7 @@ test("url: path encode/decode and buildEndpointUrl", () => {
   );
 });
 
-test("url: jsonDeepEqual semantics", () => {
-  assertEquals(jsonDeepEqual(NaN, NaN), true);
-  assertEquals(jsonDeepEqual(-0, 0), false);
-  assertEquals(jsonDeepEqual({ a: 1, b: 2 }, { b: 2, a: 1 }), true);
-  assertEquals(jsonDeepEqual([1, 2], [1, 2]), true);
-  assertEquals(jsonDeepEqual([1, 2], [1, 2, 3]), false);
-  assertEquals(jsonDeepEqual({ a: 1 }, { a: 1, b: 2 }), false);
-  assertEquals(jsonDeepEqual({ a: 1 }, { b: 1 }), false);
-  assertEquals(jsonDeepEqual(null, {}), false);
-  assertEquals(jsonDeepEqual([], {}), false);
-});
-
-test("url: tryBuildGetUrl self-check, length limit and failure fallback", () => {
+test("url: tryBuildGetUrl strict JSON eligibility, length limit and fallback", () => {
   assertEquals(DEFAULT_MAX_URL_LENGTH, 2000);
   const base = "https://api.example.com/api";
   const success = tryBuildGetUrl(base, ["Graph", "aQuery"], { json: ["foo", 123] });
@@ -446,35 +465,28 @@ test("url: tryBuildGetUrl self-check, length limit and failure fallback", () => 
     `${base}/Graph.aQuery?${stringifyJsonURL({ json: ["foo", 123] })}`,
   );
 
-  // Lossy AQF values fail deep-equality self-check and return undefined.
-  assertEquals(tryBuildGetUrl(base, ["Graph", "aQuery"], -0), undefined);
-  assertEquals(tryBuildGetUrl(base, ["Graph", "aQuery"], NaN), undefined);
-  assertEquals(tryBuildGetUrl(base, ["Graph", "aQuery"], undefined), undefined);
-  assertEquals(tryBuildGetUrl(base, ["Graph", "aQuery"], 1n), undefined);
+  const withProtoKey = JSON.parse('{"__proto__":1}');
+  const protoSuccess = tryBuildGetUrl(base, ["Graph", "aQuery"], [withProtoKey]);
+  assertEquals(protoSuccess instanceof URL, true);
+  const parsedProto = parseJsonURL(protoSuccess!.search) as any[];
+  assertEquals(Object.hasOwn(parsedProto[0], "__proto__"), true);
+  assertEquals(parsedProto[0].__proto__, 1);
+
+  for (const value of [
+    undefined,
+    -0,
+    NaN,
+    Infinity,
+    1n,
+    () => 1,
+    new Date("2024-01-15T00:00:00.000Z"),
+    [undefined],
+    { a: undefined },
+  ]) {
+    assertEquals(tryBuildGetUrl(base, ["Graph", "aQuery"], value), undefined);
+  }
   assertEquals(
     tryBuildGetUrl(base, ["Graph", "aQuery"], { a: 1 }, { maxUrlLength: 10 }),
-    undefined,
-  );
-  assertEquals(
-    tryBuildGetUrl(base, ["Graph", "aQuery"], [JSON.parse('{"__proto__":1}')]),
-    undefined,
-  );
-  // Custom parser mismatch is rejected.
-  assertEquals(
-    tryBuildGetUrl(base, ["Graph", "aQuery"], ["ok"], { parse: () => ["different"] }),
-    undefined,
-  );
-  // Custom stringify failure/undefined falls back.
-  assertEquals(
-    tryBuildGetUrl(base, ["Graph", "aQuery"], ["ok"], {
-      stringify: () => {
-        throw new Error("nope");
-      },
-    }),
-    undefined,
-  );
-  assertEquals(
-    tryBuildGetUrl(base, ["Graph", "aQuery"], ["ok"], { stringify: () => undefined }),
     undefined,
   );
 });

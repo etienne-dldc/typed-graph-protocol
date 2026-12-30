@@ -32,6 +32,7 @@
     checking the parity of the preceding bang tokens instead of only looking at
     the immediately preceding character.
   - Adds parse depth/char/value limits and stringify cycle/depth guards.
+  - Encodes only strict JSON values; unsupported values return undefined.
 */
 
 import { EMPTY_STRING_AQF, MAX_STRINGIFY_DEPTH } from "./limits.ts";
@@ -86,7 +87,11 @@ function stringifyString(text: string, isKey: boolean): string {
   return encodeStringLiteral(text);
 }
 
-function stringifyValue(value: unknown, depth: number, ancestors: WeakSet<object>): string {
+function stringifyValue(
+  value: unknown,
+  depth: number,
+  ancestors: WeakSet<object>,
+): string | undefined {
   if (value === null) {
     return "null";
   }
@@ -96,71 +101,53 @@ function stringifyValue(value: unknown, depth: number, ancestors: WeakSet<object
     case "boolean":
       return value ? "true" : "false";
     case "number":
+      if (!Number.isFinite(value) || Object.is(value, -0)) {
+        return undefined;
+      }
       return String(value);
-    case "undefined":
-      return "null";
-    case "function":
-      return "undefined";
-    case "bigint":
-    case "symbol":
-      throw new TypeError(`Cannot stringify ${typeof value} with JsonURL`);
+    case "object":
+      break;
+    default:
+      return undefined;
   }
-  if (depth > MAX_STRINGIFY_DEPTH) {
-    throw new RangeError("JSON->URL: MaxStringifyDepth exceeded");
-  }
-  if (ancestors.has(value)) {
-    throw new TypeError("JSON->URL: cannot stringify cyclic structure");
+  if (depth > MAX_STRINGIFY_DEPTH || ancestors.has(value)) {
+    return undefined;
   }
   ancestors.add(value);
   try {
     if (Array.isArray(value)) {
-      let ret = "";
-      let first = true;
+      const encoded: string[] = [];
       for (let index = 0; index < value.length; index++) {
         if (!(index in value)) {
-          continue;
+          return undefined;
         }
-        const element = value[index];
-        if (typeof element === "function") {
-          continue;
+        const item = stringifyValue(value[index], depth + 1, ancestors);
+        if (item === undefined) {
+          return undefined;
         }
-        const encoded =
-          element === undefined || element === null
-            ? "null"
-            : stringifyValue(element, depth + 1, ancestors);
-        ret += (first ? "" : ",") + encoded;
-        first = false;
+        encoded.push(item);
       }
-      return first ? "()" : `(${ret})`;
+      return encoded.length === 0 ? "()" : `(${encoded.join(",")})`;
+    }
+    const proto = Object.getPrototypeOf(value);
+    if (proto !== Object.prototype && proto !== null) {
+      return undefined;
     }
     const record = value as Record<string, unknown>;
-    let ret = "";
-    let first = true;
+    const parts: string[] = [];
     for (const key of Object.keys(record)) {
-      const member = record[key];
-      if (typeof member === "function") {
-        continue;
+      const item = stringifyValue(record[key], depth + 1, ancestors);
+      if (item === undefined) {
+        return undefined;
       }
-      const encodedValue =
-        member === undefined || member === null
-          ? "null"
-          : stringifyValue(member, depth + 1, ancestors);
-      const encodedKey = stringifyString(key, true);
-      ret += `${first ? "" : ","}${encodedKey}:${encodedValue}`;
-      first = false;
+      parts.push(`${stringifyString(key, true)}:${item}`);
     }
-    return first ? "(:)" : `(${ret})`;
+    return parts.length === 0 ? "(:)" : `(${parts.join(",")})`;
   } finally {
     ancestors.delete(value);
   }
 }
 
 export function stringifyJsonURL(value: unknown): string | undefined {
-  if (value === undefined) {
-    return undefined;
-  }
-  if (typeof value === "function") {
-    return "(:)";
-  }
   return stringifyValue(value, 0, new WeakSet<object>());
 }

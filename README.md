@@ -37,9 +37,9 @@ guarantee.
   uses ordinary JSON. Optional `"web"` preserves dates, bigints, URLs, regexps,
   special numbers, `undefined` and Temporal values. No other codec names exist
   in v1.
-- **Optional inspectable GET requests.** Short reads can put arguments in an
-  AQF query string after a client-side round-trip check, falling back to `POST`
-  when needed.
+- **Optional inspectable GET requests.** Short reads can put strict JSON
+  arguments in an AQF query string, falling back to `POST` for other values or
+  long URLs.
 
 **Non-goals:** schema authoring or parsing, authentication/TLS, rate limiting,
 custom codecs or tags, routing/CORS/caching policy, versioning beyond
@@ -282,8 +282,8 @@ data: "updated"
   errors. Discovery and endpoint error payloads remain plain JSON. The public
   codec types live in the linked source files.
 - [URL encoding specification](docs/get-url-encoding.md): `getSupport` discovery
-  modes for read endpoints, AQF query syntax, client self-check and `POST`
-  fallback, and server limits.
+  modes for read endpoints, AQF query syntax, strict JSON eligibility and
+  `POST` fallback, and server limits.
 
 ## NPM package
 

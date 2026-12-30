@@ -6,6 +6,4 @@ export interface TJsonURLLimits {
 
 export interface TTryBuildGetUrlOptions {
   maxUrlLength?: number;
-  stringify?: (value: unknown) => string | undefined;
-  parse?: (text: string) => unknown;
 }

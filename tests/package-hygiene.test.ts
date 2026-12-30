@@ -250,7 +250,7 @@ describe("package hygiene", () => {
     assertEquals(root.DEFAULT_MAX_URL_LENGTH, DEFAULT_MAX_URL_LENGTH);
     assertEquals(root.JSONURL_LIMITS, JSONURL_LIMITS);
     assertEquals(typeof root.buildEndpointUrl, "function");
-    assertEquals(typeof root.jsonDeepEqual, "function");
+    assertEquals((root as Record<string, unknown>).jsonDeepEqual, undefined);
     assertEquals(typeof root.encodePath, "function");
     assertEquals(typeof root.decodePath, "function");
     assertEquals((root as Record<string, unknown>).QueryResult, undefined);
@@ -403,7 +403,6 @@ describe("package hygiene", () => {
       "src/url/stringify.ts",
       "src/url/get-url.ts",
       "src/url/path.ts",
-      "src/url/compare.ts",
       "src/url/limits.ts",
       "src/url/types.ts",
     ]) {
