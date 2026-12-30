@@ -223,7 +223,7 @@ export function createWebTags(temporal?: TTemporalNamespace): readonly TWebTag[]
       if (value === "NaN") return NaN;
       if (value === "Infinity") return Infinity;
       if (value === "-Infinity") return -Infinity;
-      if (value === "NegZero" || value === "-0") return -0;
+      if (value === "NegZero") return -0;
       throw invalidCustomTypeValue(
         "number",
         `Invalid serialized special number: ${safeJson(value)}`,

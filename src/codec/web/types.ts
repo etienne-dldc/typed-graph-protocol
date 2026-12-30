@@ -22,7 +22,7 @@ export interface TWebEnvelope {
   json: unknown; // strictly JSON-safe
   meta?: {
     v: 1;
-    values?: TWebMetaValues;
+    values: TWebMetaValues;
   };
 }
 
@@ -47,11 +47,6 @@ export type TSpecialNumberToken = "NaN" | "Infinity" | "-Infinity" | "NegZero";
 export interface TTemporalPayload {
   readonly kind: TTemporalTypeName;
   readonly value: string;
-}
-
-export interface TWebCodecRuntime extends TCodec {
-  readonly name: "web";
-  readonly customTypes: readonly TWebTagName[];
 }
 
 export interface TRestoreContext {

@@ -196,7 +196,7 @@ describe("strict codec round-trips", () => {
     );
   });
 
-  test("restore accepts documented envelopes and both NegZero and -0 tokens", () => {
+  test("restore accepts documented envelopes", () => {
     assertEquals(webCodecDecode({ json: "hello" }), "hello");
     const date = webCodecDecode({
       json: "2024-01-15T00:00:00.000Z",
@@ -210,10 +210,6 @@ describe("strict codec round-trips", () => {
     );
     assertEquals(
       Object.is(webCodecDecode({ json: "NegZero", meta: { v: 1, values: "number" } }), -0),
-      true,
-    );
-    assertEquals(
-      Object.is(webCodecDecode({ json: "-0", meta: { v: 1, values: "number" } }), -0),
       true,
     );
   });
@@ -461,8 +457,12 @@ describe("strict codec rejections", () => {
       ["null", null],
       ["array", []],
       ["bad meta", { json: 1, meta: [] }],
-      ["bad version", { json: 1, meta: { v: 2 } }],
+      ["empty meta", { json: 1, meta: {} }],
+      ["bad version", { json: 1, meta: { v: 2, values: "number" } }],
       ["missing version with values", { json: 1, meta: { values: "number" } }],
+      ["meta without values", { json: 1, meta: { v: 1 } }],
+      ["extra envelope field", { json: 1, extra: true }],
+      ["extra meta field", { json: 1, meta: { v: 1, values: "number", extra: true } }],
       ["array root tag", { json: 1, meta: { v: 1, values: ["number"] } }],
       ["array nested tag", { json: 1, meta: { v: 1, values: { a: ["number"] } } }],
       ["legacy children tag", { json: 1, meta: { v: 1, values: ["date", []] } }],
@@ -529,6 +529,7 @@ describe("strict codec rejections", () => {
         ["regexp bad flags", "regexp", { source: "a", flags: "gg" }],
         ["regexp bad pattern", "regexp", { source: "(", flags: "" }],
         ["number unknown token", "number", "42"],
+        ["number legacy -0 token", "number", "-0"],
         ["number numeric", "number", 42],
         ["number null", "number", null],
         ["temporal non-object", "temporal", "2024-01-15"],
@@ -566,11 +567,12 @@ describe("strict codec rejections", () => {
     });
   });
 
-  test("metadata compatibility: extra envelope/meta fields and unreachable tags", () => {
-    assertEquals(webCodecDecode({ json: 1, extra: true, meta: { v: 1, extra: true } }), 1);
-    assertEquals(webCodecDecode({ json: 1, meta: {} }), 1);
-    // Reference lazy tag lookup: metadata paths under a primitive are not reached.
-    assertEquals(webCodecDecode({ json: 1, meta: { v: 1, values: { unreachable: "bogus" } } }), 1);
+  test("decode rejects unknown metadata tags even when their path is unreachable", () => {
+    const error = expectCodecError(
+      () => webCodecDecode({ json: 1, meta: { v: 1, values: { unreachable: "bogus" } } }),
+      "unreachable unknown tag",
+    );
+    assertCodecError(error, { code: "CustomTypeNotFound", tag: "bogus", hasCause: true });
   });
 });
 

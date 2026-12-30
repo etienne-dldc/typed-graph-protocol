@@ -2,10 +2,8 @@ import { throwInvalidMetaPath } from "./errors.ts";
 import { setOwn } from "./helpers.ts";
 import type { TSanitizeNode, TWebMetaNode } from "./types.ts";
 
-export type TMetaAnnotation = TWebMetaNode;
-
 export interface TTrieNode {
-  annotation?: TMetaAnnotation;
+  annotation?: TWebMetaNode;
   children?: Map<string, TTrieNode>;
 }
 

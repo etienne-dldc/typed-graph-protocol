@@ -37,15 +37,6 @@ export function throwInvalidMetaPath(path: string): never {
   throwWithCause(message, { code: "InvalidMetaPath", path });
 }
 
-export function throwInvalidSanitizedValue(typeName: string, value: unknown): never {
-  const message = `Custom type "${typeName}" must return a JSON-safe value at the root of its sanitized payload`;
-  throw createCodecError(message, {
-    code: "InvalidSanitizedValue",
-    tag: typeName,
-    cause: new Error(`${message}: ${describeValue(value)}`),
-  });
-}
-
 export function throwInvalidJsonValue(path: string, value: unknown): never {
   const message = `Expected a JSON-compatible value at ${path}, received ${describeValue(value)}`;
   throwWithCause(message, { code: "InvalidJsonValue", path });

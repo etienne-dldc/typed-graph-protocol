@@ -2,7 +2,6 @@ import { guardDepthAndNodes, resolveGuardLimits } from "../../internal/guard.ts"
 import {
   throwCycleDetected,
   throwInvalidJsonValue,
-  throwInvalidSanitizedValue,
   wrapCodecError,
   wrapTagError,
 } from "./errors.ts";
@@ -60,9 +59,8 @@ function sanitizeData(data: unknown, tags: readonly TWebTag[]): unknown {
         } catch (error) {
           throw wrapTagError(error, matched.name, "serialize");
         }
-        const sanitizedPayload = traverseCustomPayload(payload, matched.name, path);
         return {
-          json: sanitizedPayload.json,
+          json: payload,
           type: matched.name,
         };
       }
@@ -101,17 +99,6 @@ function sanitizeData(data: unknown, tags: readonly TWebTag[]): unknown {
       setOwn(json, key, result.json);
     }
     return hasChildren ? { json, children } : { json };
-  };
-
-  const traverseCustomPayload = (
-    payload: unknown,
-    typeName: string,
-    path: string,
-  ): TSanitizeNode => {
-    if (Array.isArray(payload)) return traverseArray(payload, path);
-    if (isPlainObject(payload)) return traverseObject(payload, path);
-    if (isJsonSafePrimitive(payload)) return { json: payload };
-    return throwInvalidSanitizedValue(typeName, payload);
   };
 
   const result = traverse(data, "$");
