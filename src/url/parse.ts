@@ -573,6 +573,7 @@ function finishObject(
   }
 }
 
+/** Parse an AQF-encoded JSON URL query string. */
 export function parseJsonURL(text: string, limits: TJsonURLLimits = JSONURL_LIMITS): any {
   if (text === undefined || text === null) {
     return undefined;

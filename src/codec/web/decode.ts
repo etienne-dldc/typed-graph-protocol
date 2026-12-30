@@ -26,6 +26,7 @@ import type {
   TWebTag,
 } from "./types.ts";
 
+/** Decode a Web Codec envelope with validated options and limits. */
 export function decodeWebValue(value: unknown, options: TWebCodecOptions): unknown {
   assertWebCodecOptions(options);
   const limits = resolveGuardLimits(options);

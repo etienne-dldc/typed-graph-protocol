@@ -7,6 +7,7 @@ function resolveGetSupport(options: TGPExecOptions): TGPGetMode {
   return options.getSupport ?? "emptyOnly";
 }
 
+/** Execute a `query` endpoint directly without fetching discovery. */
 export async function execQuery<T = unknown>(
   baseUrl: string,
   path: string[],
@@ -17,6 +18,7 @@ export async function execQuery<T = unknown>(
   return await sendQuery<T>(baseUrl, path, args, options.init, codec, resolveGetSupport(options));
 }
 
+/** Execute a `mutation` endpoint directly using POST. */
 export async function execMutation<T = unknown>(
   baseUrl: string,
   path: string[],
@@ -27,6 +29,7 @@ export async function execMutation<T = unknown>(
   return await sendMutation<T>(baseUrl, path, args, options.init, codec);
 }
 
+/** Execute a `stream` endpoint directly and yield decoded items. */
 export async function* execStream<T = unknown>(
   baseUrl: string,
   path: string[],

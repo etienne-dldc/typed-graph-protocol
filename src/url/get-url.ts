@@ -3,6 +3,7 @@ import { buildEndpointUrl } from "./path.ts";
 import { stringifyJsonURL } from "./stringify.ts";
 import type { TTryBuildGetUrlOptions } from "./types.ts";
 
+/** Build a GET endpoint URL when the encoded arguments fit the URL encoding and length limit. */
 export function tryBuildGetUrl(
   baseUrl: string,
   path: string[],

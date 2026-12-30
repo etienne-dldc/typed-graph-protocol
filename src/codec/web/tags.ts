@@ -72,10 +72,12 @@ function createTemporalTag(injectedTemporal?: TTemporalNamespace): TWebTag {
   };
 }
 
+/** Find a Web Codec tag by name. */
 export function findWebTag(tags: readonly TWebTag[], name: string): TWebTag | undefined {
   return tags.find((tag) => tag.name === name);
 }
 
+/** Create the fixed set of Web Codec tags. */
 export function createWebTags(temporal?: TTemporalNamespace): readonly TWebTag[] {
   const dateTag: TWebTag = {
     name: "date",

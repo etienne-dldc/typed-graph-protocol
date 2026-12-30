@@ -18,6 +18,7 @@ import { assertWebCodecOptions } from "./options.ts";
 import { createWebTags } from "./tags.ts";
 import type { TSanitizeNode, TWebCodecOptions, TWebMetaNode, TWebTag } from "./types.ts";
 
+/** Encode a value into a Web Codec envelope with validated options and limits. */
 export function encodeWebValue(value: unknown, options: TWebCodecOptions): unknown {
   assertWebCodecOptions(options);
   const limits = resolveGuardLimits(options);

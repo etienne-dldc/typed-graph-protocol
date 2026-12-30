@@ -360,6 +360,7 @@ function renderTypeDeclaration(declaration: ApiTypeDeclaration): string[] {
   throw new Error(`Unsupported type declaration kind ${JSON.stringify(declaration.kind)}`);
 }
 
+/** Serialize an `ApiTree` into deterministic, self-contained TypeScript source. */
 export function serializeApiTree(api: ApiTree): string {
   const entryNames = new Set(api.entries.map((entry) => entry.name));
   const sections: string[] = [];

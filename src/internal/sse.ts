@@ -4,6 +4,7 @@
 
 import { TransportError } from "./transport-errors.ts";
 
+/** Parsed Server-Sent Events event. */
 export interface TSseEvent {
   event: string;
   data: string;
@@ -13,6 +14,7 @@ export interface TSseEvent {
 const EVENT_NAME = "message";
 const ERROR_EVENT_NAME = "error";
 
+/** Yield decoded values from an SSE response stream. */
 export async function* readSse<T>(
   response: Response,
   decode: (value: unknown) => unknown = (value) => value,

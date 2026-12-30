@@ -6,6 +6,7 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
+/** Validate a raw discovery document and return it typed as `TGPDiscovery`. */
 export function parseDiscovery(value: unknown): TGPDiscovery {
   if (!isRecord(value)) {
     throw new Error("Invalid TGP discovery document");
@@ -54,6 +55,7 @@ export function parseDiscovery(value: unknown): TGPDiscovery {
   } as TGPDiscovery;
 }
 
+/** Fetch and parse discovery from `baseUrl` using optional `RequestInit`. */
 export async function fetchDiscovery(baseUrl: string, init?: RequestInit): Promise<TGPDiscovery> {
   const headers = new Headers(init?.headers);
   if (!headers.has("Accept")) {
@@ -74,6 +76,7 @@ export async function fetchDiscovery(baseUrl: string, init?: RequestInit): Promi
   return parseDiscovery(value);
 }
 
+/** Fetch fresh discovery from `baseUrl` using `options.init`. */
 export async function getDiscovery(
   baseUrl: string,
   options: TGPDiscoveryOptions = {},

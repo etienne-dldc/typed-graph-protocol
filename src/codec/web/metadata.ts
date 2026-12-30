@@ -2,15 +2,18 @@ import { throwInvalidMetaPath } from "./errors.ts";
 import { setOwn } from "./helpers.ts";
 import type { TSanitizeNode, TWebMetaNode } from "./types.ts";
 
+/** Trie node used to resolve nested metadata paths. */
 export interface TTrieNode {
   annotation?: TWebMetaNode;
   children?: Map<string, TTrieNode>;
 }
 
+/** Escape a key for use in a metadata path. */
 export function escapeMetaKey(key: string): string {
   return key.replace(/\\/g, "\\\\").replace(/\./g, "\\.");
 }
 
+/** Parse a dotted metadata path into its decoded segments. */
 export function parseMetaPath(path: string): string[] {
   const segments: string[] = [];
   let segment = "";
@@ -36,6 +39,7 @@ export function parseMetaPath(path: string): string[] {
   return segments;
 }
 
+/** Merge a sanitized child node into a metadata annotation map. */
 export function addAnnotations(
   children: Record<string, TWebMetaNode>,
   key: string,
@@ -55,6 +59,7 @@ export function addAnnotations(
   return added;
 }
 
+/** Build a trie from flat path-keyed metadata annotations. */
 export function buildTrie(annotations: Record<string, TWebMetaNode>): TTrieNode {
   const root: TTrieNode = {};
   for (const [path, node] of Object.entries(annotations)) {
