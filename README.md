@@ -20,10 +20,7 @@ TGP v1 has a compact core and two optional companions:
 
 **Status:** protocol version 1, early draft. The normative specifications are
 [core](docs/specification.md), [codec](docs/web-codecs.md) and
-[URL encoding](docs/get-url-encoding.md). Requirements use RFC-style `MUST`,
-`SHOULD` and `MAY`; anywhere the docs label something as reference behavior, it
-describes the current reference implementation rather than a protocol
-guarantee.
+[URL encoding](docs/get-url-encoding.md).
 
 ## Why TGP looks this way
 
