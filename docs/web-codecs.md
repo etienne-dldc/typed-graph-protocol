@@ -4,7 +4,7 @@
 
 The Web Codec extension defines an optional codec named `"web"` that allows endpoint payloads to carry additional values beyond ordinary JSON, such as `Date`, `URL`, `RegExp`, `BigInt`, special numbers, `undefined`, and `Temporal` values.
 
-The core `"json"` codec remains the default and uses plain JSON with no envelope. When `"web"` is active, endpoint arguments, results, stream items, and error payloads use a tagged JSON envelope that preserves supported values. Discovery always remains plain JSON.
+The core `"json"` codec remains the default and uses plain JSON with no envelope. When `"web"` is active, endpoint arguments, results, and stream items use a tagged JSON envelope that preserves supported values. Discovery and error payloads always remain plain JSON.
 
 The codec is selected through the discovery `codec` field (omitted means `"json"`) or directly by callers. The additional value types supported by Web Codec, such as `URL`, `Date`, and `Temporal`, are declared as builtins in schemas.
 
@@ -33,9 +33,8 @@ The selected codec applies to endpoint payloads:
 - request arguments
 - `query` and `mutation` responses
 - each stream item, sent in the `data` of SSE `message` events
-- endpoint error payloads
 
-Discovery is always plain JSON and is not encoded by the codec.
+Discovery and error payloads are always plain JSON and are not encoded by the codec.
 
 ## Wire envelope
 
