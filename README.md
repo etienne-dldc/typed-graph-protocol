@@ -63,8 +63,9 @@ TGP consists of a few simple pieces:
 - **Transport.** Endpoint URLs are
   `<apiBaseUrl>/<segment>.<segment>...`. Arguments are a positional JSON array:
   in the `POST` body for base calls, or in the URL query for optional read `GET`
-  calls. Query and mutation requests use JSON (`Accept: application/json` by
-  default); stream requests require `Accept: text/event-stream` and return SSE.
+  calls. Query and mutation responses are JSON, so query and mutation requests
+  must accept JSON; the package client sends `Accept: application/json` by
+  default. Stream requests require `Accept: text/event-stream` and return SSE.
 - **Companions.** A codec transforms endpoint arguments, results, stream items
   and endpoint errors. `getSupport` can widen read endpoints to also accept
   `GET`; mutations never leave `POST`.
@@ -130,16 +131,40 @@ Calling `Graph.todos` with no arguments sends `POST /api/Graph.todos` with body
 - `urlEncoded` GET: `GET /api/Graph.todos?(json:(10))`
 
 With `getSupport: "emptyOnly"`, non-empty arguments still use `POST`. The same
-GET rules apply to `stream` read endpoints. Query and mutation calls default to
-`Accept: application/json` (callers may override it with a compatible value),
-while stream `GET` and `POST` requests require `Accept: text/event-stream` and
-return SSE. See [URL encoding §2](docs/url-encoding.md#2-discovery-field-getsupport)
+GET rules apply to `stream` read endpoints. Query and mutation requests must
+accept JSON, and the package client sends `Accept: application/json` by default;
+stream `GET` and `POST` requests require `Accept: text/event-stream` and return
+SSE. See [URL encoding §2](docs/url-encoding.md#2-discovery-field-getsupport)
 and [§3](docs/url-encoding.md#3-how-get-requests-work).
 
 ## Plain HTTP example (base `"json"`, POST-only)
 
 A core-only server omits `codec` (default `"json"`) and `getSupport` (default
-`"never"`, so reads are `POST`-only). Here are raw exchanges:
+`"never"`, so reads are `POST`-only).
+
+The API below uses the reference `@dldc/ts-api` standard preset marker types;
+TGP itself does not require TypeScript or prescribe a schema authoring language.
+`QueryResult` marks a `query`, `MutationResult` marks a `mutation`, and
+`StreamResult` marks a `stream`. This schema produces the discovery `ApiTree`
+shown in the raw HTTP exchanges below: `todos(limit?: number)` is a `query`
+returning `string[]`, `rename(id: string, title: string)` is a `mutation`
+returning `boolean`, and `events()` is a `stream` of `string` items.
+
+```ts
+import type {
+  MutationResult,
+  QueryResult,
+  StreamResult,
+} from "@dldc/ts-api/transports/web/types";
+
+export interface Graph {
+  todos: (limit?: number) => QueryResult<string[]>;
+  rename: (id: string, title: string) => MutationResult<boolean>;
+  events: () => StreamResult<string>;
+}
+```
+
+Here are raw exchanges:
 
 ```http
 GET /api HTTP/1.1
@@ -291,10 +316,9 @@ The discovery field is named `getSupport`; the client option is named `getMode`.
 (default `"never"`, `POST`-only); `execMutation` always uses `POST`. Direct calls
 select the codec through `TGPExecOptions.codec` (`"json"` default or `"web"`;
 explicit `"json"` is equivalent to omitting it) and never derive it from
-discovery. Query and mutation calls send `Accept: application/json` by default
-(caller headers may override it with a compatible value); stream calls always
-require `Accept: text/event-stream` and SSE. Clients may always choose `POST`
-instead of `GET`.
+discovery. The package client sends `Accept: application/json` by default for
+query and mutation calls; stream calls always send `Accept: text/event-stream`
+and expect SSE. Clients may always choose `POST` instead of `GET`.
 
 ```ts
 import type { TGPDiscovery } from "typed-graph-protocol";

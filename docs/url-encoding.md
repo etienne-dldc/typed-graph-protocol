@@ -34,8 +34,8 @@ server with `"getSupport": "urlEncoded"` can accept:
 ## 1. Scope and relationship to core
 
 The core protocol uses `POST` for every endpoint type. Query and mutation
-responses are JSON, so query/mutation requests accept `application/json`
-(`Accept: application/json` by default); streams use SSE and require
+responses are JSON, so query/mutation requests must accept JSON; the package
+client sends `Accept: application/json` by default. Streams use SSE and require
 `Accept: text/event-stream`. Core discovery is `{ protocolVersion: 1, api }` and
 does not require `codec` or `getSupport`
 ([core §6.2](specification.md#62-requests-headers-and-arguments)).
@@ -49,8 +49,8 @@ This extension adds optional `getSupport` (§2):
   default/explicit `"json"` plain-JSON mode.
 
 Read endpoints still accept `POST` in every mode, and `mutation` remains
-`POST`-only. Query GET requests default to `Accept: application/json` with
-compatible overrides allowed; stream GET requests require
+`POST`-only. Query GET requests must accept JSON, and the package client sends
+`Accept: application/json` by default; stream GET requests require
 `Accept: text/event-stream` and return SSE. Discovery is optional for calls:
 direct callers supply `TGPExecOptions.codec` (default `"json"`) and
 `TGPExecOptions.getMode` (default `"never"`) plus the encoding choice without
@@ -126,9 +126,9 @@ endpoints (`query` and `stream`):
 - Direct `TGPExecOptions.codec` defaults to `"json"` plain JSON; explicit
   `"json"` is equivalent to omitted, and `"web"` selects strict envelope
   encoding.
-- Query and mutation calls default to `Accept: application/json` with compatible
-  overrides allowed. Stream calls keep `Accept: text/event-stream` and return SSE
-  for both `GET` and `POST`.
+- Query and mutation requests must accept JSON; the package client sends
+  `Accept: application/json` by default. Stream requests require
+  `Accept: text/event-stream` and return SSE for both `GET` and `POST`.
 - Clients **MAY** always choose `POST` instead of `GET`, even when the advertised
   mode allows GET. Direct callers choose `"emptyOnly"` or `"urlEncoded"`
   explicitly to use GET.
@@ -293,19 +293,19 @@ metadata; `execMutation` always uses `POST`. The selected codec comes only from
 `TGPExecOptions.codec` (`"json"` default plain JSON or `"web"` strict envelope)
 and is never derived from discovery.
 
-For a read endpoint, selection works like this. Query requests use the core JSON
-`Accept` default `application/json` with compatible overrides; stream requests
-always keep `Accept: text/event-stream` and expect an SSE response.
+For a read endpoint, selection works like this. Query requests must accept JSON,
+and the package client sends `Accept: application/json` by default. Stream
+requests require `Accept: text/event-stream` and expect an SSE response.
 
 1. If the mode is `"never"`/absent, or the client chooses `POST`, use core `POST`
-   with the selected codec applied once to the arguments. Query keeps the
-   `Accept: application/json` default; stream keeps `Accept: text/event-stream`
-   and returns SSE.
+   with the selected codec applied once to the arguments. Query sends the
+   package default `Accept: application/json`; stream sends
+   `Accept: text/event-stream` and expects SSE.
 2. In `"emptyOnly"` mode, if the arguments are empty and the client chooses
    `GET`, send `GET <endpointUrl>` with no query string. The server treats it as
-   `[]` without AQF or codec decode. Query GET keeps the
-   `Accept: application/json` default; stream GET keeps
-   `Accept: text/event-stream` and returns SSE. If the arguments are non-empty,
+   `[]` without AQF or codec decode. Query GET sends the package default
+   `Accept: application/json`; stream GET sends `Accept: text/event-stream` and
+   expects SSE. If the arguments are non-empty,
    the client **MUST** use `POST` with the arguments encoded once.
 3. In `"urlEncoded"` mode, when choosing `GET`:
    1. Encode positional arguments exactly once:
@@ -325,16 +325,19 @@ always keep `Accept: text/event-stream` and expect an SSE response.
       equal items. Objects must have the same own enumerable key count, with all
       keys present in both and recursively equal values (key order is
       irrelevant). Parse failure or inequality means `POST` fallback.
-   5. If the self-check passes, send `GET <url>`. Reference client defaults on
-      `GET` are `Content-Type: application/json` and, for query,
-      `Accept: application/json` (the spec does not require `Content-Type` on a
-      bodyless `GET`); caller headers are merged with JSON-compatible overrides.
-      For stream, require `Accept: text/event-stream` and expect SSE. On fallback, send
+   5. If the self-check passes, send `GET <url>`. There is no body and the spec
+      does not require `Content-Type`; the reference/package clients currently
+      send `Content-Type: application/json` on `GET`. The package client sends
+      `Accept: application/json` for query and `Accept: text/event-stream` for
+      stream; the reference client sends no `Accept` for query and sends
+      `Accept: text/event-stream` for stream. Caller `init.headers` are merged
+      over client defaults. For stream, require `Accept: text/event-stream` and
+      expect SSE. On fallback, send
       `POST <endpointUrl>` per core with body `JSON.stringify(encodedArgs)`
       (already encoded once), `Content-Type: application/json` and the same
-      arguments. Query keeps the `Accept: application/json` default; stream
-      keeps `Accept: text/event-stream` and expects SSE. The server sees identical
-      input on either path after selected-codec handling.
+      arguments. Query sends the package default `Accept: application/json`;
+      stream sends `Accept: text/event-stream` and expects SSE. The server sees
+      identical input on either path after selected-codec handling.
 
 The self-check exists to prevent sending a GET when AQF cannot round-trip the
 value. Examples include values that JSON and AQF would merge to `null`, `-0` or
@@ -362,11 +365,14 @@ In `"emptyOnly"` or `"urlEncoded"` mode, method validation for `query` and
 ### 6.1 Accept headers and check order
 
 Query and mutation requests (query `GET` or `POST`, and mutation `POST`) follow
-the core JSON `Accept` rule: they must accept `application/json`. Clients send
-`Accept: application/json` by default, and a compatible caller override is
-allowed. A query or mutation `Accept` containing `text/event-stream` returns
-`406` `Only stream endpoints can be streamed`; for query, streaming is checked
-before the method.
+the core JSON `Accept` rule: they must accept `application/json`. The package
+client sends `Accept: application/json` by default; the reference client sends
+no `Accept` header for query/mutation and sets only
+`Content-Type: application/json`, and the reference server only checks the
+streaming `Accept` substring rather than requiring a JSON `Accept`. Clients
+**MUST NOT** rely on that leniency. A query or mutation `Accept` containing
+`text/event-stream` returns `406` `Only stream endpoints can be streamed`; for
+query, streaming is checked before the method.
 
 Stream requests (`GET` or `POST`) always require
 `Accept: text/event-stream`. A missing streaming `Accept` returns `406`
@@ -470,13 +476,13 @@ A server implementing this extension, in addition to core, must satisfy:
   requests` for query and `Stream endpoints only accept GET or POST requests`
   for stream; core POST-only wording in `"never"`/absent mode).
 - **Accept headers.** Query and mutation requests (query GET/POST and mutation
-  POST) **MUST** accept `application/json`; clients send
-  `Accept: application/json` by default and compatible caller overrides are
-  allowed. Query/mutation streaming `Accept` returns `406`
-  `Only stream endpoints can be streamed`. Stream GET and POST requests **MUST**
-  require `Accept: text/event-stream` and return SSE; a missing stream `Accept`
-  returns `406` `Stream endpoints must be called with Accept: text/event-stream`
-  following the core check order.
+  POST) **MUST** accept `application/json`; the package client sends
+  `Accept: application/json` by default. Query/mutation streaming `Accept`
+  returns `406` `Only stream endpoints can be streamed`. Servers **MUST** require
+  `Accept: text/event-stream` on stream GET and POST requests and return SSE; a
+  missing stream `Accept` returns `406`
+  `Stream endpoints must be called with Accept: text/event-stream` following the
+  core check order.
 - **Enforce server URL length.** **MUST** enforce the server GET URL length
   limit for read endpoints, returning `414` (`UriTooLong`, reference message
   `Request URL exceeds the maximum length of <N>`) as JSON before parsing the
@@ -504,11 +510,10 @@ A client implementing this extension, in addition to core, must satisfy:
   Clients **MAY** always choose POST.
 - **Use GET only for reads.** **MUST** use GET only for read endpoints (`query`
   and `stream`); `mutation` remains POST-only. Query and mutation requests (query
-  GET/POST and mutation POST) **MUST** send an `Accept` that accepts JSON,
-  defaulting to `Accept: application/json` with compatible caller overrides
-  allowed. Stream GET and POST requests **MUST** send
-  `Accept: text/event-stream` and return/parse SSE. Query/mutation streaming
-  `Accept` remains rejected with `406`
+  GET/POST and mutation POST) **MUST** send an `Accept` that accepts JSON; the
+  package client sends `Accept: application/json` by default. Stream GET and
+  POST requests **MUST** send `Accept: text/event-stream` and return/parse SSE.
+  Query/mutation streaming `Accept` remains rejected with `406`
   `Only stream endpoints can be streamed`.
 - **Choose GET and fall back as specified.** **MUST** use POST only in
   `"never"`/absent mode. In `"emptyOnly"`, use GET only for zero-argument read
@@ -519,9 +524,9 @@ A client implementing this extension, in addition to core, must satisfy:
   and the deep-equality round-trip self-check passes; otherwise **MUST** fall
   back to POST with the same already-encoded arguments and
   `Content-Type: application/json` (no re-encoding). The same selection and
-  fallback rules apply to `query` and `stream`. Query keeps the JSON `Accept`
-  default; stream requests keep `Accept: text/event-stream` and SSE after
-  fallback.
+  fallback rules apply to `query` and `stream`. Query sends the package default
+  `Accept: application/json`; stream requests send `Accept: text/event-stream`
+  and use SSE after fallback.
 - **Handle errors and never GET mutations.** **MUST** handle `400`/`414` and
   stream errors per core error handling, using selected codec decoding (`"json"`
   plain JSON or `"web"` codec-aware parsing). Stream GET argument failures after
