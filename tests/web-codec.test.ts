@@ -392,6 +392,30 @@ describe("strict codec rejections", () => {
     });
   });
 
+  test("encode rejects objects with symbol keys or non-enumerable properties", () => {
+    const symbolKeyed: Record<PropertyKey, unknown> = { a: 1 };
+    symbolKeyed[Symbol("hidden")] = 2;
+
+    const nonEnumerable: Record<string, unknown> = { a: 1 };
+    Object.defineProperty(nonEnumerable, "hidden", { value: 2, enumerable: false });
+
+    const cases: [string, unknown, string][] = [
+      ["symbol key", symbolKeyed, "$"],
+      ["non-enumerable property", nonEnumerable, "$"],
+      ["nested symbol key", { nested: symbolKeyed }, "$.nested"],
+      ["nested non-enumerable property", { nested: nonEnumerable }, "$.nested"],
+    ];
+    for (const [label, value, path] of cases) {
+      const error = expectCodecError(() => webCodecEncode(value), label);
+      assertCodecError(error, {
+        code: "InvalidJsonValue",
+        path,
+        messageIncludes: "only enumerable string keys are allowed",
+        hasCause: true,
+      });
+    }
+  });
+
   test("encode rejects invalid Date values", () => {
     const error = expectCodecError(() => webCodecEncode(new Date("invalid")), "invalid Date");
     assertCodecError(error, {

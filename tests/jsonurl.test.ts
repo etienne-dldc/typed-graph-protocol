@@ -384,6 +384,10 @@ test("jsonurl: encoding accepts only strict JSON", () => {
   sparse[2] = 3;
   const cyclic: Record<string, unknown> = {};
   cyclic.self = cyclic;
+  const symbolKeyed: Record<PropertyKey, unknown> = { a: 1 };
+  symbolKeyed[Symbol("hidden")] = 2;
+  const nonEnumerable: Record<string, unknown> = { a: 1 };
+  Object.defineProperty(nonEnumerable, "hidden", { value: 2, enumerable: false });
   const invalid: [string, unknown][] = [
     ["undefined", undefined],
     ["function", () => 1],
@@ -402,6 +406,10 @@ test("jsonurl: encoding accepts only strict JSON", () => {
     ["object undefined", { a: undefined }],
     ["nested undefined", { a: [undefined] }],
     ["cycle", cyclic],
+    ["object symbol key", symbolKeyed],
+    ["object non-enumerable property", nonEnumerable],
+    ["nested object symbol key", { nested: symbolKeyed }],
+    ["nested object non-enumerable property", { nested: nonEnumerable }],
   ];
   for (const [label, value] of invalid) {
     assertEquals(stringifyJsonURL(value), undefined, `expected fallback for ${label}`);
