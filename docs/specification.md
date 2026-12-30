@@ -122,9 +122,9 @@ The discovery endpoint is provided as a GET request on the base URL of the API.
 This request returns the discovery information for the API, always in JSON (even when using the Web Codec extension). with the following shape:
 
 ```ts
-{
-  "protocolVersion": 1;
-  "api": ApiTree; // The API tree describing namespaces and endpoints
+interface Discovery {
+  protocolVersion: 1;
+  api: ApiTree; // The API tree describing namespaces and endpoints
   codec?: "json" | "web";
   getSupport?: "never" | "emptyOnly" | "urlEncoded";
 }
