@@ -35,3 +35,17 @@ For arguments `[10]`:
 - `"web"`: `GET /api/Graph.todos?(json:(10))`
 
 Servers parse the query as AQF. With `"json"`, the parsed value must be the arguments array. With `"web"`, it must be a valid Web Codec envelope whose decoded value is the arguments array. Otherwise the request is invalid.
+
+## AQF encoding
+
+Strict JSON values encode as follows:
+
+- `null`, `true`, and `false` are written unchanged.
+- Finite numbers are written in decimal form, such as `123`, `-1.5`, or `1e+21`.
+- Strings are percent-encoded, with AQF escapes for reserved characters. The empty string is `!e`. A string that would otherwise read as `true`, `false`, `null`, or a number is prefixed with `!` (`"true"` → `!true`, `"0"` → `!0`). A literal space becomes `+`.
+- Arrays are `()` when empty and `(v1,v2,...)` otherwise.
+- Objects are `(:)` when empty and `(k1:v1,k2:v2,...)` otherwise. Object keys are encoded as strings.
+
+AQF reserves `! ( ) , : +`. Within strings, each reserved character is escaped with `!` (`"a,b"` → `a!,b`, `"a:b"` → `a!:b`, `"a!b"` → `a!!b`, `"a+b"` → `a!+b`). Other characters that are not URL-safe are percent-encoded (`"é"` → `%C3%A9`).
+
+Decoding accepts one AQF value, optionally preceded by `?`. Invalid escapes or trailing text make the query invalid.
