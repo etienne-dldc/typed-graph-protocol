@@ -200,7 +200,7 @@ describe("client discovery function", () => {
 });
 
 describe("direct query and mutation operations", () => {
-  test("default options use plain JSON with getMode emptyOnly, zero-arg GETs and zero discovery requests", async () => {
+  test("default options use plain JSON with getSupport emptyOnly, zero-arg GETs and zero discovery requests", async () => {
     const args = ["Ada", 10];
     await withMockFetch(
       (input, init) => {
@@ -255,9 +255,12 @@ describe("direct query and mutation operations", () => {
       },
       async (calls) => {
         assertEquals(await execQuery(BASE, ["Graph", "hello"], args), "ok");
-        assertEquals(await execQuery(BASE, ["Graph", "hello"], [], { getMode: "emptyOnly" }), "ok");
         assertEquals(
-          await execQuery(BASE, ["Graph", "hello"], args, { getMode: "urlEncoded" }),
+          await execQuery(BASE, ["Graph", "hello"], [], { getSupport: "emptyOnly" }),
+          "ok",
+        );
+        assertEquals(
+          await execQuery(BASE, ["Graph", "hello"], args, { getSupport: "urlEncoded" }),
           "ok",
         );
         assertEquals(await execMutation(BASE, ["Graph", "hello"], args), "ok");
@@ -269,7 +272,7 @@ describe("direct query and mutation operations", () => {
         );
         assertEquals(
           await execQuery(BASE, ["Graph", "hello"], [], {
-            getMode: "emptyOnly",
+            getSupport: "emptyOnly",
             init: { headers: { Accept: "application/vnd.query-get+json" } },
           }),
           "ok",
@@ -333,7 +336,7 @@ describe("direct query and mutation operations", () => {
         assertEquals(
           await execQuery(BASE, ["Graph", "hello"], args, {
             codec: "web",
-            getMode: "urlEncoded",
+            getSupport: "urlEncoded",
           }),
           "web-get",
         );
@@ -346,7 +349,7 @@ describe("direct query and mutation operations", () => {
         assertEquals(calls[1].body, JSON.stringify(args));
 
         assertEquals(
-          await execQuery(BASE, ["Graph", "hello"], args, { getMode: "urlEncoded" }),
+          await execQuery(BASE, ["Graph", "hello"], args, { getSupport: "urlEncoded" }),
           "plain-get",
         );
         assertEquals(calls[2].method, "GET");
@@ -400,7 +403,7 @@ describe("direct query and mutation operations", () => {
         assertEquals(
           await execQuery(BASE, ["Graph", "hello"], args, {
             codec: "json",
-            getMode: "urlEncoded",
+            getSupport: "urlEncoded",
           }),
           "plain-get",
         );
@@ -455,7 +458,7 @@ describe("direct query and mutation operations", () => {
         const controller = new AbortController();
         const result = await execQuery<any>(BASE, ["Graph", "hello"], args, {
           codec: "web",
-          getMode: "urlEncoded",
+          getSupport: "urlEncoded",
           init: {
             headers: { Authorization: "Bearer secret" },
             signal: controller.signal,
@@ -493,7 +496,7 @@ describe("direct query and mutation operations", () => {
       async (calls) => {
         const result = await execMutation<boolean>(BASE, ["Graph", "hello"], ["keep"], {
           codec: "web",
-          getMode: "urlEncoded",
+          getSupport: "urlEncoded",
           init: { headers: { "X-Test": "one" } },
         });
         assertEquals(result, true);
@@ -509,7 +512,7 @@ describe("direct query and mutation operations", () => {
     );
   });
 
-  test("execQuery honors explicit getMode never, emptyOnly and urlEncoded with plain JSON", async () => {
+  test("execQuery honors explicit getSupport never, emptyOnly and urlEncoded with plain JSON", async () => {
     const args = ["Ada", 10];
     await withMockFetch(
       (input, init) => {
@@ -518,7 +521,7 @@ describe("direct query and mutation operations", () => {
         return jsonResponse({ ok: true });
       },
       async (calls) => {
-        assertEquals(await execQuery(BASE, ["Graph", "hello"], args, { getMode: "never" }), {
+        assertEquals(await execQuery(BASE, ["Graph", "hello"], args, { getSupport: "never" }), {
           ok: true,
         });
         assertEquals(calls.length, 1);
@@ -526,16 +529,19 @@ describe("direct query and mutation operations", () => {
         assertEquals(calls[0].url, `${BASE}/Graph.hello`);
         assertEquals(calls[0].body, JSON.stringify(args));
 
-        assertEquals(await execQuery(BASE, ["Graph", "hello"], args, { getMode: "urlEncoded" }), {
-          ok: true,
-        });
+        assertEquals(
+          await execQuery(BASE, ["Graph", "hello"], args, { getSupport: "urlEncoded" }),
+          {
+            ok: true,
+          },
+        );
         assertEquals(calls.length, 2);
         assertEquals(calls[1].method, "GET");
         assertEquals(calls[1].url, `${BASE}/Graph.hello?${stringifyJsonURL(args)}`);
         assertEquals(calls[1].body, undefined);
         assertEquals(calls[1].headers.get("content-type"), "application/json");
 
-        assertEquals(await execQuery(BASE, ["Graph", "hello"], [], { getMode: "emptyOnly" }), {
+        assertEquals(await execQuery(BASE, ["Graph", "hello"], [], { getSupport: "emptyOnly" }), {
           ok: true,
         });
         assertEquals(calls.length, 3);
@@ -544,7 +550,7 @@ describe("direct query and mutation operations", () => {
         assertEquals(new URL(calls[2].url).search, "");
         assertEquals(calls[2].body, undefined);
 
-        assertEquals(await execQuery(BASE, ["Graph", "hello"], args, { getMode: "emptyOnly" }), {
+        assertEquals(await execQuery(BASE, ["Graph", "hello"], args, { getSupport: "emptyOnly" }), {
           ok: true,
         });
         assertEquals(calls.length, 4);
@@ -552,7 +558,7 @@ describe("direct query and mutation operations", () => {
         assertEquals(calls[3].url, `${BASE}/Graph.hello`);
         assertEquals(calls[3].body, JSON.stringify(args));
 
-        assertEquals(await execQuery(BASE, ["Graph", "hello"], [], { getMode: "never" }), {
+        assertEquals(await execQuery(BASE, ["Graph", "hello"], [], { getSupport: "never" }), {
           ok: true,
         });
         assertEquals(calls.length, 5);
@@ -574,7 +580,7 @@ describe("direct query and mutation operations", () => {
       },
       async (calls) => {
         assertEquals(
-          await execQuery<string>(BASE, ["Graph", "hello"], [], { getMode: "urlEncoded" }),
+          await execQuery<string>(BASE, ["Graph", "hello"], [], { getSupport: "urlEncoded" }),
           "ok",
         );
         let call = calls[0];
@@ -586,7 +592,7 @@ describe("direct query and mutation operations", () => {
         assertEquals(
           await execQuery<string>(BASE, ["Graph", "hello"], [], {
             codec: "web",
-            getMode: "urlEncoded",
+            getSupport: "urlEncoded",
           }),
           "ok",
         );
@@ -614,7 +620,7 @@ describe("direct query and mutation operations", () => {
         const controller = new AbortController();
         const result = await execQuery(BASE, ["Graph", "hello"], [], {
           codec: "web",
-          getMode: "emptyOnly",
+          getSupport: "emptyOnly",
           init: {
             headers: { Authorization: "Bearer secret" },
             signal: controller.signal,
@@ -633,7 +639,7 @@ describe("direct query and mutation operations", () => {
         assertEquals(
           await execQuery(BASE, ["Graph", "hello"], args, {
             codec: "web",
-            getMode: "emptyOnly",
+            getSupport: "emptyOnly",
           }),
           "post",
         );
@@ -661,7 +667,7 @@ describe("direct query and mutation operations", () => {
         assertEquals(
           await execQuery<string>(BASE, ["Graph", "hello"], args, {
             codec: "web",
-            getMode: "urlEncoded",
+            getSupport: "urlEncoded",
           }),
           "ok",
         );
@@ -692,7 +698,7 @@ describe("direct query and mutation operations", () => {
         async (calls) => {
           assertEquals(
             await execQuery<string>(BASE, ["Graph", "hello"], args, {
-              getMode: "urlEncoded",
+              getSupport: "urlEncoded",
             }),
             "ok",
           );
@@ -1200,7 +1206,7 @@ describe("direct streaming operations", () => {
         const neverValues = await collectStream<string>(
           execStream(BASE, ["Graph", "ticks"], args, {
             codec: "web",
-            getMode: "never",
+            getSupport: "never",
             init: {
               headers: { Authorization: "Bearer never", "X-Trace": "never" },
               signal: controller.signal,
@@ -1221,7 +1227,7 @@ describe("direct streaming operations", () => {
         const emptyValues = await collectStream<string>(
           execStream(BASE, ["Graph", "ticks"], [], {
             codec: "web",
-            getMode: "emptyOnly",
+            getSupport: "emptyOnly",
             init: {
               headers: { Authorization: "Bearer empty" },
               signal: controller.signal,
@@ -1242,7 +1248,7 @@ describe("direct streaming operations", () => {
         const postValues = await collectStream<string>(
           execStream(BASE, ["Graph", "ticks"], args, {
             codec: "web",
-            getMode: "emptyOnly",
+            getSupport: "emptyOnly",
           }),
         );
         assertEquals(postValues, ["empty-post"]);
@@ -1269,7 +1275,7 @@ describe("direct streaming operations", () => {
         const values = await collectStream<string>(
           execStream(BASE, ["Graph", "ticks"], [], {
             codec: "web",
-            getMode: "urlEncoded",
+            getSupport: "urlEncoded",
           }),
         );
         assertEquals(values, ["ok"]);
@@ -1285,7 +1291,7 @@ describe("direct streaming operations", () => {
     );
   });
 
-  test("execStream default getMode emptyOnly GETs zero-arg reads, POSTs non-empty args and honors explicit never", async () => {
+  test("execStream default getSupport emptyOnly GETs zero-arg reads, POSTs non-empty args and honors explicit never", async () => {
     const args = ["Ada", 10];
     const raw = `event: message\ndata: "ok"\n\n`;
     await withMockFetch(
@@ -1315,7 +1321,7 @@ describe("direct streaming operations", () => {
 
         assertEquals(
           await collectStream<string>(
-            execStream(BASE, ["Graph", "ticks"], [], { getMode: "never" }),
+            execStream(BASE, ["Graph", "ticks"], [], { getSupport: "never" }),
           ),
           ["ok"],
         );
@@ -1355,7 +1361,7 @@ describe("direct streaming operations", () => {
       async (calls) => {
         const plainValues = await collectStream<unknown>(
           execStream(BASE, ["Graph", "plain"], plainArgs, {
-            getMode: "urlEncoded",
+            getSupport: "urlEncoded",
             init: {
               headers: {
                 Accept: "application/vnd.tgp.stream+json",
@@ -1376,7 +1382,7 @@ describe("direct streaming operations", () => {
         const webValues = await collectStream<any>(
           execStream(BASE, ["Graph", "web"], webArgs, {
             codec: "web",
-            getMode: "urlEncoded",
+            getSupport: "urlEncoded",
             init: { headers: { Authorization: "Bearer web" } },
           }),
         );
@@ -1410,7 +1416,7 @@ describe("direct streaming operations", () => {
         const values = await collectStream<string>(
           execStream(BASE, ["Graph", "ticks"], longArgs, {
             codec: "web",
-            getMode: "urlEncoded",
+            getSupport: "urlEncoded",
           }),
         );
         assertEquals(values, ["fallback"]);
@@ -1439,7 +1445,7 @@ describe("direct streaming operations", () => {
         },
         async (calls) => {
           const values = await collectStream<string>(
-            execStream(BASE, ["Graph", "ticks"], args, { getMode: "urlEncoded" }),
+            execStream(BASE, ["Graph", "ticks"], args, { getSupport: "urlEncoded" }),
           );
           assertEquals(values, ["fallback-ok"]);
           assertEquals(calls.length, 1);
@@ -1468,7 +1474,7 @@ describe("direct streaming operations", () => {
             collectStream(
               execStream(BASE, ["Graph", "ticks"], [], {
                 codec: "web",
-                getMode: "emptyOnly",
+                getSupport: "emptyOnly",
               }),
             ),
           TransportError,
@@ -1498,7 +1504,7 @@ describe("direct streaming operations", () => {
       async (calls) => {
         const error = await assertRejects<TransportError>(
           () =>
-            collectStream(execStream(BASE, ["Graph", "ticks"], args, { getMode: "urlEncoded" })),
+            collectStream(execStream(BASE, ["Graph", "ticks"], args, { getSupport: "urlEncoded" })),
           TransportError,
         );
         assertEquals(error.status, undefined);
@@ -1538,7 +1544,7 @@ describe("direct streaming operations", () => {
           await collectStream<string>(
             execStream(BASE, ["Graph", "ticks"], args, {
               codec: "json",
-              getMode: "urlEncoded",
+              getSupport: "urlEncoded",
             }),
           ),
           ["json-get"],
@@ -1563,7 +1569,7 @@ describe("direct streaming operations", () => {
         const webValues = await collectStream<Date>(
           execStream(BASE, ["Graph", "ticks"], args, {
             codec: "web",
-            getMode: "urlEncoded",
+            getSupport: "urlEncoded",
           }),
         );
         assertEquals(webValues.length, 1);
@@ -1578,7 +1584,7 @@ describe("direct streaming operations", () => {
           await collectStream<string>(
             execStream(BASE, ["Graph", "ticks"], args, {
               codec: "json",
-              getMode: "urlEncoded",
+              getSupport: "urlEncoded",
             }),
           ),
           ["json-get-again"],

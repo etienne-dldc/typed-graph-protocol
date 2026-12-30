@@ -7,7 +7,7 @@ export interface TGPDiscoveryOptions {
 
 export interface TGPExecOptions {
   codec?: TGPCodecName;
-  getMode?: TGPGetMode;
+  getSupport?: TGPGetMode;
   temporal?: TTemporalNamespace;
   maxDepth?: number;
   maxNodes?: number;
