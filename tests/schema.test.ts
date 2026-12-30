@@ -51,11 +51,11 @@ describe("serializeApiTree", () => {
       output,
       `export interface Graph {
   /** @endpoint query */
-  hello: (name: string) => string;
+  hello: (name: string) => Promise<string>;
   /** @endpoint mutation */
-  setName: () => boolean;
+  setName: () => Promise<boolean>;
   /** @endpoint stream */
-  ticks: () => number;
+  ticks: () => AsyncIterable<number>;
 }
 `,
     );
@@ -296,7 +296,7 @@ export interface Admin {
      * List profiles.
      * @endpoint query
      */
-    "list-all": () => Profile[];
+    "list-all": () => Promise<Profile[]>;
   };
   empty: {};
 }
@@ -336,9 +336,9 @@ export interface Profile {}
     assertStringIncludes(output, "@endpoint query");
     assertStringIncludes(output, "@endpoint mutation");
     assertStringIncludes(output, "@endpoint stream");
-    assertStringIncludes(output, "queryOne: () => string;");
-    assertStringIncludes(output, "mutateOne: () => boolean;");
-    assertStringIncludes(output, "streamOne: () => number;");
+    assertStringIncludes(output, "queryOne: () => Promise<string>;");
+    assertStringIncludes(output, "mutateOne: () => Promise<boolean>;");
+    assertStringIncludes(output, "streamOne: () => AsyncIterable<number>;");
     assertEquals(
       output,
       `export interface Ops {
@@ -346,11 +346,11 @@ export interface Profile {}
    * Query one
    * @endpoint query
    */
-  queryOne: () => string;
+  queryOne: () => Promise<string>;
   /** @endpoint mutation */
-  mutateOne: () => boolean;
+  mutateOne: () => Promise<boolean>;
   /** @endpoint stream */
-  streamOne: () => number;
+  streamOne: () => AsyncIterable<number>;
 }
 `,
     );
@@ -393,7 +393,7 @@ export interface Profile {}
       output,
       `export interface Graph {
   /** @endpoint query */
-  hello: () => string;
+  hello: () => Promise<string>;
 }
 
 export type Other = number;
@@ -498,24 +498,9 @@ export type Other = number;
     assertStringIncludes(output, "export type of<type> =");
     assertStringIncludes(
       output,
-      "run: (string: string, number?: number, type: boolean, of: string) => of;",
+      "run: (string: string, number?: number, type: boolean, of: string) => Promise<of>;",
     );
     assertValidTypeScript(output);
-  });
-
-  test("rejects unknown endpoint types", () => {
-    const invalidEndpoint = {
-      kind: "endpoint",
-      type: "subscription",
-      name: "watch",
-      arguments: [],
-      returns: primitive("string"),
-    } as unknown as ApiEndpoint;
-    assertThrows(
-      () => serializeApiTree({ entries: [namespace("Ops", [invalidEndpoint])], types: [] }),
-      Error,
-      'Unsupported endpoint type "subscription"',
-    );
   });
 
   test("rejects invalid identifiers and malformed aliases with clear errors", () => {

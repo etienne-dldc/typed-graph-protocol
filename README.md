@@ -143,8 +143,8 @@ A core-only server omits `codec` (default `"json"`) and `getSupport` (default
 `"never"`, so reads are `POST`-only).
 
 The API below is shown as self-contained TypeScript. JSDoc `@endpoint` tags
-declare each endpoint kind, and each function returns the endpoint's raw
-declared result type (for `stream`, its item type). TGP itself does not require
+declare each endpoint kind; the return type is `Promise<T>` for `query` and
+`mutation`, and `AsyncIterable<T>` for `stream`. TGP itself does not require
 TypeScript or prescribe a schema authoring language. This schema produces the
 discovery `ApiTree` shown in the raw HTTP exchanges below:
 `todos(limit?: number)` is a `query` returning `string[]`,
@@ -154,11 +154,11 @@ discovery `ApiTree` shown in the raw HTTP exchanges below:
 ```ts
 export interface Graph {
   /** @endpoint query */
-  todos: (limit?: number) => string[];
+  todos: (limit?: number) => Promise<string[]>;
   /** @endpoint mutation */
-  rename: (id: string, title: string) => boolean;
+  rename: (id: string, title: string) => Promise<boolean>;
   /** @endpoint stream */
-  events: () => string;
+  events: () => AsyncIterable<string>;
 }
 ```
 
@@ -326,7 +326,8 @@ and expect SSE. Clients may always choose `POST` instead of `GET`.
 state. Property access appends path segments, calling records positional
 arguments, and `queryToObject(q)` returns `{ path, args }`. The builder maps
 each function's declared result type directly onto `TQuery` (for example
-`TQuery<string[]>`). Reading a symbol property from the builder proxy throws.
+`TQuery<string[]>`, not `TQuery<Promise<string[]>>`). Reading a symbol property
+from the builder proxy throws.
 
 ```ts
 import { query, queryToObject } from "typed-graph-protocol/client";
@@ -345,9 +346,9 @@ const request = queryToObject(api.Graph.todos(10));
 
 `serializeApiTree(api)` (exported only from the package root) converts an
 `ApiTree` into deterministic, self-contained TypeScript source with no imports.
-Every endpoint function returns its raw rendered `returns` type, and each
-endpoint carries a JSDoc `@endpoint query`, `@endpoint mutation` or
-`@endpoint stream` tag so its kind is preserved.
+Query and mutation endpoints return `Promise<T>`, stream endpoints return
+`AsyncIterable<T>`, and every endpoint carries a JSDoc `@endpoint query`,
+`@endpoint mutation` or `@endpoint stream` tag so its kind is preserved.
 Nested namespaces become object-typed properties, entry namespaces become
 exported interfaces, and non-identifier property names are quoted. Entries are
 authoritative: type declarations in `api.types` whose name matches an entry are
@@ -390,7 +391,7 @@ const api: ApiTree = {
 const source = serializeApiTree(api);
 // export interface Graph {
 //   /** @endpoint query */
-//   todos: (limit?: number) => string[];
+//   todos: (limit?: number) => Promise<string[]>;
 // }
 ```
 
