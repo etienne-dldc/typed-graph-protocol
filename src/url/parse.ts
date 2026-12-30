@@ -495,7 +495,12 @@ function parseComposite(ctx: TParseContext, pos: number): { value: unknown; next
         }
         const object: Record<string, unknown> = {};
         const firstValue = parseValueAt(ctx, nextDecoded.next);
-        object[firstLiteral] = firstValue.value;
+        Object.defineProperty(object, firstLiteral, {
+          value: firstValue.value,
+          enumerable: true,
+          configurable: true,
+          writable: true,
+        });
         return finishObject(ctx, object, firstValue.next);
       }
       default:
@@ -558,7 +563,12 @@ function finishObject(
       throw new SyntaxError(fmt(MSG_EXPECT_OBJVALUE, keyEnd));
     }
     const nextValue = parseValueAt(ctx, colon);
-    object[String(key)] = nextValue.value;
+    Object.defineProperty(object, String(key), {
+      value: nextValue.value,
+      enumerable: true,
+      configurable: true,
+      writable: true,
+    });
     pos = nextValue.next;
   }
 }

@@ -639,10 +639,12 @@ describe("direct query and mutation operations", () => {
     );
   });
 
-  test("urlEncoded query self-check falls back to POST for lossy plain JSON values", async () => {
+  test("urlEncoded query falls back to POST for non-strict JSON values", async () => {
     for (const [args, expectedBody] of [
       [[-0], "[0]"],
       [[Number.NaN], "[null]"],
+      [[undefined], "[null]"],
+      [[{ a: 1, b: undefined }], '[{"a":1}]'],
     ] as [unknown[], string][]) {
       await withMockFetch(
         (input, init) => {
@@ -1331,7 +1333,7 @@ describe("direct streaming operations", () => {
     );
   });
 
-  test("execStream urlEncoded falls back to POST without re-encoding for long URLs and lossy JSON", async () => {
+  test("execStream urlEncoded falls back to POST without re-encoding for long URLs and non-strict JSON", async () => {
     const longArgs = ["a".repeat(3000), "b", "c"];
     await withMockFetch(
       (input, init) => {
@@ -1363,18 +1365,20 @@ describe("direct streaming operations", () => {
     for (const [args, expectedBody] of [
       [[-0], "[0]"],
       [[Number.NaN], "[null]"],
+      [[undefined], "[null]"],
+      [[{ a: 1, b: undefined }], '[{"a":1}]'],
     ] as [unknown[], string][]) {
       await withMockFetch(
         (input, init) => {
           const req = record(input, init);
           if (isDiscoveryUrl(req.url)) throw new Error("unexpected discovery request");
-          return sseResponse(`event: message\ndata: "lossy-ok"\n\n`);
+          return sseResponse(`event: message\ndata: "fallback-ok"\n\n`);
         },
         async (calls) => {
           const values = await collectStream<string>(
             execStream(BASE, ["Graph", "ticks"], args, { getMode: "urlEncoded" }),
           );
-          assertEquals(values, ["lossy-ok"]);
+          assertEquals(values, ["fallback-ok"]);
           assertEquals(calls.length, 1);
           assertNoDiscoveryCalls(calls);
           const call = calls[0];
