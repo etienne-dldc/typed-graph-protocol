@@ -9,15 +9,22 @@ import {
 import {
   formatIndexPath,
   formatPropertyPath,
+  hasExactKeys,
   hasOwn,
   isJsonSafePrimitive,
   isPlainObject,
   setOwn,
 } from "./helpers.ts";
-import { buildTrie, parseMetaPath, type TMetaAnnotation, type TTrieNode } from "./metadata.ts";
+import { buildTrie, parseMetaPath, type TTrieNode } from "./metadata.ts";
 import { assertWebCodecOptions } from "./options.ts";
 import { createWebTags, findWebTag } from "./tags.ts";
-import type { TRestoreContext, TWebCodecOptions, TWebTag } from "./types.ts";
+import type {
+  TRestoreContext,
+  TWebCodecOptions,
+  TWebMetaNode,
+  TWebMetaValues,
+  TWebTag,
+} from "./types.ts";
 
 export function decodeWebValue(value: unknown, options: TWebCodecOptions): unknown {
   assertWebCodecOptions(options);
@@ -41,29 +48,27 @@ function restoreData(
 
   const readResult = (): {
     json: unknown;
-    values?: unknown;
+    values?: TWebMetaValues;
   } => {
     if (!isPlainObject(data) || !hasOwn(data, "json")) {
       return throwInvalidResult("expected an object with a json property");
     }
+    const envelopeKeys = hasOwn(data, "meta") ? ["json", "meta"] : ["json"];
+    if (!hasExactKeys(data, envelopeKeys)) {
+      return throwInvalidResult("envelope must contain only json and optional meta");
+    }
     const json = data.json;
     const meta = data.meta;
     if (meta === undefined) return { json };
-    if (!isPlainObject(meta)) return throwInvalidResult("meta must be an object");
-    if (meta.v !== undefined && meta.v !== 1) {
-      return throwInvalidResult(`unsupported metadata version: ${JSON.stringify(meta.v)}`);
+    if (!isPlainObject(meta) || !hasExactKeys(meta, ["v", "values"]) || meta.v !== 1) {
+      return throwInvalidResult("meta must contain exactly v: 1 and values");
     }
-    const values = meta.values;
-    if (values === undefined) return { json };
-    if (meta.v !== 1) return throwInvalidResult("meta.v must be 1 when meta.values is present");
-    validateMetaValues(values);
-    return { json, values };
+    return { json, values: validateMetaValues(meta.values) };
   };
 
-  const validateMetaValues = (values: unknown): void => {
+  const validateMetaValues = (values: unknown): TWebMetaValues => {
     if (typeof values === "string") {
-      validateMetaNode(values);
-      return;
+      return validateMetaNode(values);
     }
     if (!isPlainObject(values)) {
       return throwInvalidResult("meta.values must be an object or a tag string");
@@ -72,12 +77,17 @@ function restoreData(
       parseMetaPath(path);
       validateMetaNode(node);
     }
+    return values as Record<string, TWebMetaNode>;
   };
 
-  const validateMetaNode = (value: unknown): void => {
+  const validateMetaNode = (value: unknown): TWebMetaNode => {
     if (typeof value !== "string") {
       return throwInvalidResult("metadata tags must be strings");
     }
+    if (!findTag(value)) {
+      return throwCustomTypeNotFound(value);
+    }
+    return value as TWebMetaNode;
   };
 
   const restoreWithTrie = (value: unknown, trie: TTrieNode): unknown => {
@@ -102,7 +112,7 @@ function restoreData(
     return copyJson(value);
   };
 
-  const restoreNode = (value: unknown, typeName: TMetaAnnotation): unknown => {
+  const restoreNode = (value: unknown, typeName: TWebMetaNode): unknown => {
     const tag = findTag(typeName);
     if (!tag) return throwCustomTypeNotFound(typeName);
     const payload = copyJson(value);
@@ -155,7 +165,7 @@ function restoreData(
   assertJsonValue(json);
   if (values === undefined) return copyJson(json);
   if (typeof values === "string") {
-    return restoreNode(json, values as TMetaAnnotation);
+    return restoreNode(json, values);
   }
-  return restoreWithTrie(json, buildTrie(values as Record<string, TMetaAnnotation>));
+  return restoreWithTrie(json, buildTrie(values));
 }
