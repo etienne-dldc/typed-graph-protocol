@@ -6,9 +6,13 @@ The Web Codec extension defines an optional codec named `"web"` that allows endp
 
 The core `"json"` codec remains the default and uses plain JSON with no envelope. When `"web"` is active, endpoint arguments, results, and stream items use a tagged JSON envelope that preserves supported values. Discovery and error payloads always remain plain JSON.
 
-The codec is selected through the discovery `codec` field (omitted means `"json"`) or directly by callers. The additional value types supported by Web Codec, such as `URL`, `Date`, and `Temporal`, are declared as builtins in schemas.
+The additional value types supported by Web Codec, such as `URL`, `Date`, and `Temporal`, are declared as builtins in schemas.
 
 The repository exposes [`webCodecEncode`](../src/codec/web/index.ts) and [`webCodecDecode`](../src/codec/web/index.ts) (from the `typed-graph-protocol/codec/web` subpath) to encode and decode Web Codec envelopes.
+
+## Codec selection
+
+TGP v1 defines only two codec names: `"json"` and `"web"`. The discovery `codec` field selects the codec for endpoint payloads; when omitted, `"json"` is used. Direct callers can also select a codec without fetching discovery.
 
 ## Supported values
 
