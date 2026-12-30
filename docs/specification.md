@@ -151,7 +151,7 @@ The `codec` field indicates the use of the [Web Codec](./web-codecs.md) extensio
 ### GET Support
 
 The `getSupport` field indicates the support for the [GET URL Encoding](./get-url-encoding.md) extension. It can have the following values:
-- `"never"`: The API does not support GET request (except for discovery). All endpoints must be accessed using other POST.
+- `"never"`: The API does not support GET requests (except for discovery). All endpoints must be accessed using POST.
 - `"emptyOnly"`: The API supports GET requests only when no arguments are provided, this is the default value if the field is omitted.
 - `"urlEncoded"`: The API supports GET requests with arguments encoded in the URL using the [GET URL Encoding](./get-url-encoding.md) extension.
 
