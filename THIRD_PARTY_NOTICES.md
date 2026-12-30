@@ -3,7 +3,7 @@
 This package adapts code and behavior from the following MIT-licensed projects.
 The original copyright and permission notices are reproduced below.
 
-## JSONURL (`src/url.ts`)
+## JSONURL (`src/url/parse.ts`, `src/url/stringify.ts`)
 
 Adapted from `@jsonurl/jsonurl` 1.1.8 (AQF-only profile, with the modifications
 described in the source file header).
@@ -32,7 +32,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-## ZenJSON / Erreur (`src/internal/web-codec.ts`, `src/internal/codec-errors.ts`)
+## ZenJSON / Erreur (`src/codec/web/`, `src/internal/codec-errors.ts`)
 
 The strict web codec envelope/metadata engine and error store are adapted from
 `@dldc/zenjson` 5.0.1 and `@dldc/erreur` 7.1.3.

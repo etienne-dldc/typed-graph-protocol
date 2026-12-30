@@ -3,6 +3,7 @@ import {
   throwCustomTypeNotFound,
   throwInvalidJsonValue,
   throwInvalidResult,
+  throwUnsupportedObjectProperty,
   wrapCodecError,
   wrapTagError,
 } from "./errors.ts";
@@ -151,6 +152,11 @@ function restoreData(
             visit(value[index], itemPath);
           }
           return;
+        }
+        for (const key of Reflect.ownKeys(value)) {
+          if (typeof key === "symbol" || !Object.getOwnPropertyDescriptor(value, key)?.enumerable) {
+            return throwUnsupportedObjectProperty(path, key);
+          }
         }
         for (const [key, item] of Object.entries(value)) {
           visit(item, formatPropertyPath(path, key));

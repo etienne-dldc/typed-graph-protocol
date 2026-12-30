@@ -4,12 +4,12 @@ Typed Graph Protocol (TGP) is a specification for RPC-like over HTTP communicati
 
 ## Overview
 
-A TGP endpoint is defined by a base URL. It expose a discovery mechanism (GET on base URL) that allows clients to understand the different endpoints available within the graph (organized as namespaces).
+A TGP endpoint is defined by a base URL. It exposes a discovery mechanism (GET on base URL) that allows clients to understand the different endpoints available within the graph (organized as namespaces).
 Then requests can be made to specific endpoints in the graph using their identifiers, with the server responding according to the types and relationships defined in the discovery mechanism.
 
 Although the protocol is independent of TypeScript, it is designed around typed structures, making TypeScript types and interfaces a natural way to represent its graph and endpoints throughout this document.
 
-Here a small example of TGP, assuming the schema defines a `todos` namespace with a `list` endpoint.
+Here is a small example of TGP, assuming the schema defines a `todos` namespace with a `list` endpoint.
 
 ```ts
 interface Todo {
@@ -111,7 +111,7 @@ Content-Type: application/json
 In the core specification (this document) the following are defined:
 - Endpoints have a `type` that can be either `query`, `mutation` or `stream`
 - Endpoint requests use the following HTTP verb:
-  - `query` and `stream`: GET or POST when no arguments are send, POST when arguments are provided
+  - `query` and `stream`: GET or POST when no arguments are sent, POST when arguments are provided
   - `mutation`: POST only
 - Data is exchanged in JSON format so the schema must only contain JSON-compatible types
 - Endpoint arguments are sent as a positional JSON array in the `POST` body with `Content-Type: application/json`. Query and mutation responses are JSON; stream responses are Server-Sent Events (SSE).
@@ -126,7 +126,7 @@ On top of the core specification, two extensions are available:
 ## Discovery
 
 The discovery endpoint is provided as a GET request on the base URL of the API.
-This request returns the discovery information for the API, always in JSON (even when using the Web Codec extension). with the following shape:
+This request returns the discovery information for the API, always in JSON (even when using the Web Codec extension), with the following shape:
 
 ```ts
 interface Discovery {
@@ -184,7 +184,7 @@ TGP supports 3 types of endpoints:
 - **Stream endpoints**: Endpoints that stream real-time updates to clients.
 
 > [!NOTE]
-> There are no good way to express endpoint types in TypeScript notation. In this documentation we will use JSDoc-style annotations to indicate the types of endpoints.
+> There is no good way to express endpoint types in TypeScript notation. In this documentation we will use JSDoc-style annotations to indicate the types of endpoints.
 
 ```ts
 interface Graph {
@@ -207,7 +207,6 @@ Errors after streaming has started are sent as a terminal `error` event whose `d
 
 ## Endpoint and Namespace Naming
 
-Namespace and endpoint names, and therefore derived path segments, **MUST** be non-empty and match `^[A-Za-z0-9_-~]+$`. Dots, slashes, spaces, percent signs, non-ASCII characters and all other characters are forbidden. A graph with an invalid namespace or endpoint name is invalid, and implementations **MUST** reject it while parsing or building the graph. `.` is
-reserved as the endpoint URL separator.
+Namespace and endpoint names, and therefore derived path segments, must be non-empty and match `^[A-Za-z0-9_-~]+$`. Dots, slashes, spaces, percent signs, non-ASCII characters and all other characters are forbidden. A graph with an invalid namespace or endpoint name is invalid, and servers must reject it while parsing or building the graph. `.` is reserved as the endpoint URL separator.
 
 Endpoint URLs append the derived path segments to the API base URL, joined with `.`. For example, path `["Graph", "users", "byId"]` becomes `/api/Graph.users.byId`.

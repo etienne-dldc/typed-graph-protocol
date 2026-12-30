@@ -469,6 +469,25 @@ describe("strict codec rejections", () => {
     );
     assertCodecError(nested, { code: "InvalidJsonValue", path: "$.a.b" });
 
+    const symbolJson: Record<PropertyKey, unknown> = { a: 1 };
+    symbolJson[Symbol("hidden")] = 2;
+    const nonEnumerableJson: Record<string, unknown> = { a: 1 };
+    Object.defineProperty(nonEnumerableJson, "hidden", { value: 2, enumerable: false });
+    for (const [label, json, path] of [
+      ["symbol key", symbolJson, "$"],
+      ["non-enumerable property", nonEnumerableJson, "$"],
+      ["nested symbol key", { nested: symbolJson }, "$.nested"],
+      ["nested non-enumerable property", { nested: nonEnumerableJson }, "$.nested"],
+    ] as [string, unknown, string][]) {
+      const error = expectCodecError(() => webCodecDecode({ json }), label);
+      assertCodecError(error, {
+        code: "InvalidJsonValue",
+        path,
+        messageIncludes: "only enumerable string keys are allowed",
+        hasCause: true,
+      });
+    }
+
     const cyclic: any = { json: {} };
     cyclic.json.self = cyclic.json;
     const cycleError = expectCodecError(() => webCodecDecode(cyclic), "cyclic json");
