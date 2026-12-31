@@ -1,6 +1,6 @@
 {
   "name": "typed-graph-protocol",
-  "version": "0.2.2",
+  "version": "0.2.3",
   "description": "Typed Graph Protocol v1: discovery types, TGP client, web codec, and AQF URL encoding",
   "license": "MIT",
   "repository": {
