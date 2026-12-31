@@ -1,4 +1,4 @@
-import type { TCodec, TCodecEncodedPayload } from "../codec/web/index.ts";
+import type { TCodec, TCodecEncodedPayload, TWebMeta } from "../codec/web/index.ts";
 import type { TGPGetMode } from "../discovery.ts";
 import { buildTransportHeaders, decodeJsonResponse } from "../internal/http.ts";
 import { readSse } from "../internal/sse.ts";
@@ -19,17 +19,24 @@ function buildEndpointEnvelope(field: TEndpointField, payload: TCodecEncodedPayl
   return envelope;
 }
 
-function selectReadRequest(
+function buildEncodedPayload(args: unknown[], meta: TWebMeta | undefined): TCodecEncodedPayload {
+  return meta === undefined ? { value: args } : { value: args, meta };
+}
+
+function selectReadRequestFromPayload(
   baseUrl: string,
   path: string[],
-  args: unknown[],
-  codec: TCodec,
+  payload: TCodecEncodedPayload,
   getSupport: TGPGetMode,
 ): TReadRequest {
-  if (args.length === 0 && getSupport !== "never") {
+  if (
+    Array.isArray(payload.value) &&
+    payload.value.length === 0 &&
+    payload.meta === undefined &&
+    getSupport !== "never"
+  ) {
     return { method: "GET", url: buildEndpointUrl(baseUrl, path) };
   }
-  const payload = codec.encode(args);
   if (getSupport === "never" || getSupport === "emptyOnly") {
     return {
       method: "POST",
@@ -49,6 +56,19 @@ function selectReadRequest(
     url: buildEndpointUrl(baseUrl, path),
     encodedArgs: buildEndpointEnvelope("args", payload),
   };
+}
+
+function selectReadRequest(
+  baseUrl: string,
+  path: string[],
+  args: unknown[],
+  codec: TCodec,
+  getSupport: TGPGetMode,
+): TReadRequest {
+  if (args.length === 0 && getSupport !== "never") {
+    return { method: "GET", url: buildEndpointUrl(baseUrl, path) };
+  }
+  return selectReadRequestFromPayload(baseUrl, path, codec.encode(args), getSupport);
 }
 
 async function postEncodedJson<T>(
@@ -82,6 +102,17 @@ async function getJson<T>(url: URL, init: RequestInit | undefined, codec: TCodec
   return decodeJsonResponse<T>(response, codec);
 }
 
+async function sendReadRequest<T>(
+  request: TReadRequest,
+  init: RequestInit | undefined,
+  codec: TCodec,
+): Promise<T> {
+  if (request.method === "GET") {
+    return await getJson<T>(request.url, init, codec);
+  }
+  return await postEncodedJson<T>(request.url, request.encodedArgs, init, codec);
+}
+
 /** Send a query endpoint request and decode its result. */
 export async function sendQuery<T>(
   baseUrl: string,
@@ -91,11 +122,30 @@ export async function sendQuery<T>(
   codec: TCodec,
   getSupport: TGPGetMode,
 ): Promise<T> {
-  const request = selectReadRequest(baseUrl, path, args, codec, getSupport);
-  if (request.method === "GET") {
-    return await getJson<T>(request.url, init, codec);
-  }
-  return await postEncodedJson<T>(request.url, request.encodedArgs, init, codec);
+  return await sendReadRequest<T>(
+    selectReadRequest(baseUrl, path, args, codec, getSupport),
+    init,
+    codec,
+  );
+}
+
+/** Send a query endpoint request using already-encoded arguments and metadata. */
+export async function sendEncodedQuery<T>(
+  baseUrl: string,
+  path: string[],
+  args: unknown[],
+  meta: TWebMeta | undefined,
+  init: RequestInit | undefined,
+  codec: TCodec,
+  getSupport: TGPGetMode,
+): Promise<T> {
+  const request = selectReadRequestFromPayload(
+    baseUrl,
+    path,
+    buildEncodedPayload(args, meta),
+    getSupport,
+  );
+  return await sendReadRequest<T>(request, init, codec);
 }
 
 /** Send a mutation endpoint request and decode its result. */
@@ -107,6 +157,19 @@ export async function sendMutation<T>(
   codec: TCodec,
 ): Promise<T> {
   const encodedArgs = buildEndpointEnvelope("args", codec.encode(args));
+  return postEncodedJson<T>(buildEndpointUrl(baseUrl, path), encodedArgs, init, codec);
+}
+
+/** Send a mutation endpoint request using already-encoded arguments and metadata. */
+export async function sendEncodedMutation<T>(
+  baseUrl: string,
+  path: string[],
+  args: unknown[],
+  meta: TWebMeta | undefined,
+  init: RequestInit | undefined,
+  codec: TCodec,
+): Promise<T> {
+  const encodedArgs = buildEndpointEnvelope("args", buildEncodedPayload(args, meta));
   return postEncodedJson<T>(buildEndpointUrl(baseUrl, path), encodedArgs, init, codec);
 }
 
@@ -127,6 +190,15 @@ async function fetchStreamResponse(
   return response;
 }
 
+async function* streamRead<T>(
+  request: TReadRequest,
+  init: RequestInit | undefined,
+  codec: TCodec,
+): AsyncIterable<T> {
+  const response = await fetchStreamResponse(request, init);
+  yield* readSse<T>(response, (value) => codec.decodeEnvelope(value));
+}
+
 /** Send a stream endpoint request and yield decoded SSE items. */
 export async function* sendStream<T>(
   baseUrl: string,
@@ -137,6 +209,24 @@ export async function* sendStream<T>(
   getSupport: TGPGetMode,
 ): AsyncIterable<T> {
   const request = selectReadRequest(baseUrl, path, args, codec, getSupport);
-  const response = await fetchStreamResponse(request, init);
-  yield* readSse<T>(response, (value) => codec.decodeEnvelope(value));
+  yield* streamRead<T>(request, init, codec);
+}
+
+/** Send a stream endpoint request using already-encoded arguments and metadata. */
+export async function* sendEncodedStream<T>(
+  baseUrl: string,
+  path: string[],
+  args: unknown[],
+  meta: TWebMeta | undefined,
+  init: RequestInit | undefined,
+  codec: TCodec,
+  getSupport: TGPGetMode,
+): AsyncIterable<T> {
+  const request = selectReadRequestFromPayload(
+    baseUrl,
+    path,
+    buildEncodedPayload(args, meta),
+    getSupport,
+  );
+  yield* streamRead<T>(request, init, codec);
 }

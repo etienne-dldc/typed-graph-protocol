@@ -310,10 +310,17 @@ Public exports:
 Client execution options include `codec` (`"json"` default or `"web"`),
 `getSupport` (default `"emptyOnly"`), `temporal`, depth/node limits and `init`.
 `getDiscovery` fetches fresh discovery; `execQuery`, `execMutation` and
-`execStream` call known endpoints directly.
+`execStream` encode runtime arguments through the selected codec and decode
+responses directly. `execQueryEncoded`, `execMutationEncoded` and
+`execStreamEncoded` are parallel helpers for callers that already have encoded
+`{ args, meta? }` wire values: they forward the supplied `args` and optional
+direct `meta` without re-encoding and still decode responses/stream items with
+the selected codec. Supplying `meta` requires `codec: "web"` because the
+`"json"` codec never emits `meta`; callers must supply strict-JSON encoded
+arguments and valid Web Codec metadata, as the server validates wire values.
 
 ```ts
-import { execQuery, getDiscovery } from "typed-graph-protocol/client";
+import { execQuery, execQueryEncoded, getDiscovery } from "typed-graph-protocol/client";
 import { webCodecEncodeArgs } from "typed-graph-protocol/codec/web";
 import { stringifyGetQuery } from "typed-graph-protocol/url";
 
@@ -323,6 +330,14 @@ const todos = await execQuery<Array<{ id: string; title: string }>>(
   baseUrl,
   ["Graph", "todos"],
   [10],
+  { codec: "web", getSupport: "urlEncoded" },
+);
+
+const encodedTodos = await execQueryEncoded<Array<{ id: string; title: string }>>(
+  baseUrl,
+  ["Graph", "todos"],
+  ["x", "123n"],
+  { "1": "bigint" },
   { codec: "web", getSupport: "urlEncoded" },
 );
 

@@ -4,7 +4,7 @@
 
 The GET URL Encoding extension lets read endpoints (`query` and `stream`) accept arguments in the URL query string using AQF, a compact URL-oriented text format.
 
-Read endpoints still accept `POST`, and clients may always choose `POST` instead of `GET`; mutation endpoints are always `POST`-only. When the arguments or metadata cannot be encoded in the URL or the URL is too long, the client uses `POST` instead.
+Read endpoints still accept `POST`, and clients may always choose `POST` instead of `GET`; mutation endpoints are always `POST`-only. When the arguments or metadata cannot be encoded in the URL or the URL is too long, the client uses `POST` instead. The client's `execQueryEncoded` and `execStreamEncoded` helpers follow the same GET selection and fallback rules using caller-supplied encoded args and optional direct Web Codec metadata.
 
 The repository exposes `stringifyJsonURL`, `parseJsonURL`, `stringifyGetQuery`, `parseGetQuery`, and `tryBuildGetUrl` from the `typed-graph-protocol/url` subpath to encode and decode AQF values, build GET query strings/URLs, and parse GET queries strictly.
 

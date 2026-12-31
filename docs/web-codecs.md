@@ -15,6 +15,14 @@ The repository exposes the following helpers from the `typed-graph-protocol/code
 - [`webCodecEncodeArgs`](../src/codec/web/index.ts): encode an arguments array into an arguments envelope `{ args, meta? }`.
 - [`webCodecDecodeArgs`](../src/codec/web/index.ts): decode an arguments envelope `{ args, meta? }`.
 
+On the client side, `execQueryEncoded`, `execMutationEncoded`, and
+`execStreamEncoded` from `typed-graph-protocol/client` accept already-encoded
+`args` and optional direct `meta` values for callers that build wire values
+themselves. They forward those values without re-encoding and decode responses
+or stream items using the selected codec. Providing `meta` requires
+`codec: "web"`; when `meta` is omitted, encoded functions also work with the
+default `"json"` codec.
+
 ## Codec selection
 
 TGP v1 defines only two codec names: `"json"` and `"web"`. The discovery `codec` field selects the codec for endpoint payloads; when omitted, `"json"` is used. Direct callers can also select a codec without fetching discovery.

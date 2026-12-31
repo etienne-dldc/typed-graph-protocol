@@ -4,13 +4,16 @@ import fixture from "./fixtures/discovery-v1.json";
 import baseFixture from "./fixtures/discovery-v1-base.json";
 import {
   execMutation,
+  execMutationEncoded,
   execQuery,
+  execQueryEncoded,
   execStream,
+  execStreamEncoded,
   getDiscovery,
   TransportError,
 } from "typed-graph-protocol/client";
 import { CodecErreur, webCodecEncode, webCodecEncodeArgs } from "typed-graph-protocol/codec/web";
-import { stringifyGetQuery } from "typed-graph-protocol/url";
+import { parseGetQuery, stringifyGetQuery } from "typed-graph-protocol/url";
 import { assertEquals, assertRejects } from "./utils/assert.ts";
 
 const BASE = "https://api.example.com/api";
@@ -1042,6 +1045,382 @@ describe("direct query and mutation operations", () => {
         },
       );
     }
+  });
+});
+
+describe("encoded endpoint operations", () => {
+  test("encoded web query POST sends supplied args/meta raw and decodes tagged results", async () => {
+    const args = ["x", "123n"];
+    const meta = { 1: "bigint" } as const;
+    const resultValue = {
+      at: new Date("2024-01-15T00:00:00.000Z"),
+      count: 12345678901234567890n,
+    };
+    await withMockFetch(
+      (input, init) => {
+        const req = record(input, init);
+        if (isDiscoveryUrl(req.url)) throw new Error("unexpected discovery request");
+        return envelopeResponse(resultValue);
+      },
+      async (calls) => {
+        const result = await execQueryEncoded<typeof resultValue>(
+          BASE,
+          ["Graph", "hello"],
+          args,
+          meta,
+          { codec: "web" },
+        );
+        assertEquals(result.at instanceof Date, true);
+        assertEquals(result.at.toISOString(), resultValue.at.toISOString());
+        assertEquals(result.count, resultValue.count);
+        assertEquals(calls.length, 1);
+        assertNoDiscoveryCalls(calls);
+        const call = calls[0];
+        assertEquals(call.method, "POST");
+        assertEquals(call.url, `${BASE}/Graph.hello`);
+        assertEquals(call.body, '{"args":["x","123n"],"meta":{"1":"bigint"}}');
+        assertEquals(call.headers.get("content-type"), "application/json");
+        assertEquals(call.headers.get("accept"), "application/json");
+        assertEquals(args, ["x", "123n"]);
+        assertEquals(meta, { 1: "bigint" });
+      },
+    );
+  });
+
+  test("encoded mutation POST sends raw envelope, ignores getSupport and decodes results", async () => {
+    const resultValue = {
+      at: new Date("2024-02-20T12:00:00.000Z"),
+      count: 7n,
+    };
+    await withMockFetch(
+      (input, init) => {
+        const req = record(input, init);
+        if (isDiscoveryUrl(req.url)) throw new Error("unexpected discovery request");
+        return envelopeResponse(resultValue);
+      },
+      async (calls) => {
+        const result = await execMutationEncoded<typeof resultValue>(
+          BASE,
+          ["Graph", "setName"],
+          ["2024-01-15"],
+          "date",
+          { codec: "web", getSupport: "urlEncoded" },
+        );
+        assertEquals(result.at instanceof Date, true);
+        assertEquals(result.at.toISOString(), resultValue.at.toISOString());
+        assertEquals(result.count, 7n);
+        assertEquals(calls[0].method, "POST");
+        assertEquals(calls[0].url, `${BASE}/Graph.setName`);
+        assertEquals(calls[0].body, '{"args":["2024-01-15"],"meta":"date"}');
+
+        await execMutationEncoded(BASE, ["Graph", "setName"], [], "date", {
+          codec: "web",
+          getSupport: "urlEncoded",
+        });
+        assertEquals(calls[1].method, "POST");
+        assertEquals(calls[1].url, `${BASE}/Graph.setName`);
+        assertEquals(calls[1].body, '{"args":[],"meta":"date"}');
+        assertEquals(calls.length, 2);
+        assertNoDiscoveryCalls(calls);
+      },
+    );
+  });
+
+  test("encoded meta is forwarded without client-side tag validation", async () => {
+    await withMockFetch(
+      (input, init) => {
+        const req = record(input, init);
+        if (isDiscoveryUrl(req.url)) throw new Error("unexpected discovery request");
+        return envelopeResponse("ok");
+      },
+      async (calls) => {
+        assertEquals(
+          await execQueryEncoded<string>(
+            BASE,
+            ["Graph", "hello"],
+            ["x"],
+            { 0: "not-a-real-tag" } as any,
+            { codec: "web" },
+          ),
+          "ok",
+        );
+        assertEquals(calls[0].body, '{"args":["x"],"meta":{"0":"not-a-real-tag"}}');
+        assertEquals(calls.length, 1);
+        assertNoDiscoveryCalls(calls);
+      },
+    );
+  });
+
+  test("encoded urlEncoded query GET uses args/meta query and parser-compatible shape", async () => {
+    const resultValue = new Date("2024-03-01T00:00:00.000Z");
+    const args = ["x", "123n"];
+    const meta = { 1: "bigint" } as const;
+    await withMockFetch(
+      (input, init) => {
+        const req = record(input, init);
+        if (isDiscoveryUrl(req.url)) throw new Error("unexpected discovery request");
+        return envelopeResponse(resultValue);
+      },
+      async (calls) => {
+        const result = await execQueryEncoded<Date>(BASE, ["Graph", "hello"], args, meta, {
+          codec: "web",
+          getSupport: "urlEncoded",
+        });
+        assertEquals(result instanceof Date, true);
+        assertEquals(result.toISOString(), resultValue.toISOString());
+        assertEquals(calls.length, 1);
+        assertNoDiscoveryCalls(calls);
+        const call = calls[0];
+        assertEquals(call.method, "GET");
+        assertEquals(call.url, `${BASE}/Graph.hello?args=x,123n&meta=(1:bigint)`);
+        assertEquals(call.body, undefined);
+        assertEquals(parseGetQuery(new URL(call.url).search, { codec: "web" }), {
+          args,
+          meta,
+        });
+      },
+    );
+  });
+
+  test("encoded urlEncoded query falls back to POST for long URLs and non-AQF values", async () => {
+    await withMockFetch(
+      (input, init) => {
+        const req = record(input, init);
+        if (isDiscoveryUrl(req.url)) throw new Error("unexpected discovery request");
+        return envelopeResponse("ok");
+      },
+      async (calls) => {
+        const longMeta = { ["p".repeat(3000)]: "date" as const };
+        assertEquals(
+          await execQueryEncoded<string>(BASE, ["Graph", "hello"], ["ok"], longMeta, {
+            codec: "web",
+            getSupport: "urlEncoded",
+          }),
+          "ok",
+        );
+        assertEquals(calls[0].method, "POST");
+        assertEquals(calls[0].url, `${BASE}/Graph.hello`);
+        assertEquals(calls[0].body, JSON.stringify({ args: ["ok"], meta: longMeta }));
+
+        assertEquals(
+          await execQueryEncoded<string>(BASE, ["Graph", "hello"], [Number.NaN], undefined, {
+            codec: "web",
+            getSupport: "urlEncoded",
+          }),
+          "ok",
+        );
+        assertEquals(calls[1].method, "POST");
+        assertEquals(calls[1].url, `${BASE}/Graph.hello`);
+        assertEquals(calls[1].body, '{"args":[null]}');
+        assertEquals(calls.length, 2);
+        assertNoDiscoveryCalls(calls);
+      },
+    );
+  });
+
+  test("encoded query empty args and meta follow urlEncoded, emptyOnly, never and bare GET rules", async () => {
+    await withMockFetch(
+      (input, init) => {
+        const req = record(input, init);
+        if (isDiscoveryUrl(req.url)) throw new Error("unexpected discovery request");
+        return envelopeResponse("ok");
+      },
+      async (calls) => {
+        assertEquals(
+          await execQueryEncoded<string>(BASE, ["Graph", "hello"], [], "date", {
+            codec: "web",
+            getSupport: "urlEncoded",
+          }),
+          "ok",
+        );
+        assertEquals(calls[0].method, "GET");
+        assertEquals(calls[0].url, `${BASE}/Graph.hello?args=&meta=date`);
+        assertEquals(calls[0].body, undefined);
+        assertEquals(parseGetQuery(new URL(calls[0].url).search, { codec: "web" }), {
+          args: [],
+          meta: "date",
+        });
+
+        assertEquals(
+          await execQueryEncoded<string>(BASE, ["Graph", "hello"], [], "date", {
+            codec: "web",
+            getSupport: "emptyOnly",
+          }),
+          "ok",
+        );
+        assertEquals(calls[1].method, "POST");
+        assertEquals(calls[1].url, `${BASE}/Graph.hello`);
+        assertEquals(calls[1].body, '{"args":[],"meta":"date"}');
+
+        assertEquals(
+          await execQueryEncoded<string>(BASE, ["Graph", "hello"], [], "date", {
+            codec: "web",
+            getSupport: "never",
+          }),
+          "ok",
+        );
+        assertEquals(calls[2].method, "POST");
+        assertEquals(calls[2].url, `${BASE}/Graph.hello`);
+        assertEquals(calls[2].body, '{"args":[],"meta":"date"}');
+
+        assertEquals(
+          await execQueryEncoded<string>(BASE, ["Graph", "hello"], [], undefined, {
+            codec: "web",
+            getSupport: "urlEncoded",
+          }),
+          "ok",
+        );
+        assertEquals(calls[3].method, "GET");
+        assertEquals(calls[3].url, `${BASE}/Graph.hello`);
+        assertEquals(new URL(calls[3].url).search, "");
+        assertEquals(calls[3].body, undefined);
+
+        assertEquals(
+          await execQueryEncoded<string>(BASE, ["Graph", "hello"], [], undefined, {
+            codec: "web",
+          }),
+          "ok",
+        );
+        assertEquals(calls[4].method, "GET");
+        assertEquals(calls[4].url, `${BASE}/Graph.hello`);
+        assertEquals(new URL(calls[4].url).search, "");
+        assertEquals(calls[4].body, undefined);
+        assertEquals(calls.length, 5);
+        assertNoDiscoveryCalls(calls);
+      },
+    );
+  });
+
+  test("encoded json operations work without meta", async () => {
+    await withMockFetch(
+      (input, init) => {
+        const req = record(input, init);
+        if (isDiscoveryUrl(req.url)) throw new Error("unexpected discovery request");
+        return dataResponse("json-ok");
+      },
+      async (calls) => {
+        assertEquals(
+          await execQueryEncoded<string>(BASE, ["Graph", "hello"], ["Ada", 10]),
+          "json-ok",
+        );
+        assertEquals(calls[0].method, "POST");
+        assertEquals(calls[0].body, jsonArgsBody(["Ada", 10]));
+
+        assertEquals(
+          await execQueryEncoded<string>(BASE, ["Graph", "hello"], ["Ada", 10], undefined, {
+            getSupport: "urlEncoded",
+          }),
+          "json-ok",
+        );
+        assertEquals(calls[1].method, "GET");
+        assertEquals(calls[1].url, `${BASE}/Graph.hello?args=Ada,10`);
+
+        assertEquals(await execMutationEncoded<string>(BASE, ["Graph", "hello"], ["x"]), "json-ok");
+        assertEquals(calls[2].method, "POST");
+        assertEquals(calls[2].body, jsonArgsBody(["x"]));
+        assertEquals(calls.length, 3);
+        assertNoDiscoveryCalls(calls);
+      },
+    );
+  });
+
+  test("encoded functions reject non-array args and meta without the web codec", async () => {
+    await withMockFetch(
+      () => {
+        throw new Error("unexpected fetch");
+      },
+      async (calls) => {
+        for (const invoke of [
+          () => execQueryEncoded(BASE, ["Graph", "hello"], "not-array" as any),
+          () => execMutationEncoded(BASE, ["Graph", "setName"], "not-array" as any),
+          () => collectStream(execStreamEncoded(BASE, ["Graph", "ticks"], "not-array" as any)),
+        ]) {
+          const error = await assertRejects<TypeError>(
+            invoke,
+            TypeError,
+            "Encoded args must be an array",
+          );
+          assertEquals(error instanceof TypeError, true);
+        }
+
+        for (const invoke of [
+          () => execQueryEncoded(BASE, ["Graph", "hello"], [], "date"),
+          () => execQueryEncoded(BASE, ["Graph", "hello"], [], "date", { codec: "json" }),
+          () => execMutationEncoded(BASE, ["Graph", "setName"], [], "date", { codec: "json" }),
+          () => collectStream(execStreamEncoded(BASE, ["Graph", "ticks"], [], "date")),
+          () =>
+            collectStream(
+              execStreamEncoded(BASE, ["Graph", "ticks"], [], "date", { codec: "json" }),
+            ),
+        ]) {
+          const error = await assertRejects<TypeError>(
+            invoke,
+            TypeError,
+            'Encoded meta requires the "web" codec',
+          );
+          assertEquals(error.message.includes("never emits meta"), true);
+        }
+        assertEquals(calls.length, 0);
+      },
+    );
+  });
+
+  test("encoded web stream POST and GET send raw args/meta and decode SSE items", async () => {
+    const first = new Date("2024-01-15T00:00:00.000Z");
+    const second = 12345678901234567890n;
+    const raw =
+      `event: message\ndata: ${JSON.stringify(webCodecEncode(first))}\n\n` +
+      `event: message\ndata: ${JSON.stringify(webCodecEncode(second))}\n\n`;
+    const args = ["x", "123n"];
+    const meta = { 1: "bigint" } as const;
+    await withMockFetch(
+      (input, init) => {
+        const req = record(input, init);
+        if (isDiscoveryUrl(req.url)) throw new Error("unexpected discovery request");
+        return sseResponse(raw);
+      },
+      async (calls) => {
+        const postValues = await collectStream<any>(
+          execStreamEncoded(BASE, ["Graph", "ticks"], args, meta, { codec: "web" }),
+        );
+        assertEquals(postValues[0] instanceof Date, true);
+        assertEquals(postValues[0].toISOString(), first.toISOString());
+        assertEquals(postValues[1], second);
+        assertEquals(calls[0].method, "POST");
+        assertEquals(calls[0].url, `${BASE}/Graph.ticks`);
+        assertEquals(calls[0].body, '{"args":["x","123n"],"meta":{"1":"bigint"}}');
+        assertEquals(calls[0].headers.get("content-type"), "application/json");
+        assertEquals(calls[0].headers.get("accept"), "text/event-stream");
+
+        const getValues = await collectStream<any>(
+          execStreamEncoded(BASE, ["Graph", "ticks"], args, meta, {
+            codec: "web",
+            getSupport: "urlEncoded",
+          }),
+        );
+        assertEquals(getValues[0] instanceof Date, true);
+        assertEquals(getValues[0].toISOString(), first.toISOString());
+        assertEquals(getValues[1], second);
+        assertEquals(calls[1].method, "GET");
+        assertEquals(calls[1].url, `${BASE}/Graph.ticks?args=x,123n&meta=(1:bigint)`);
+        assertEquals(calls[1].body, undefined);
+        assertEquals(calls[1].headers.get("content-type"), "application/json");
+        assertEquals(calls[1].headers.get("accept"), "text/event-stream");
+
+        const emptyMetaValues = await collectStream<any>(
+          execStreamEncoded(BASE, ["Graph", "ticks"], [], "date", {
+            codec: "web",
+            getSupport: "emptyOnly",
+          }),
+        );
+        assertEquals(emptyMetaValues[0] instanceof Date, true);
+        assertEquals(calls[2].method, "POST");
+        assertEquals(calls[2].url, `${BASE}/Graph.ticks`);
+        assertEquals(calls[2].body, '{"args":[],"meta":"date"}');
+        assertEquals(calls.length, 3);
+        assertNoDiscoveryCalls(calls);
+      },
+    );
   });
 });
 

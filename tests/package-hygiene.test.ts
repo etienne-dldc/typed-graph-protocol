@@ -48,8 +48,11 @@ import {
   PATH,
   RESULT,
   execMutation,
+  execMutationEncoded,
   execQuery,
+  execQueryEncoded,
   execStream,
+  execStreamEncoded,
   fetchDiscovery,
   getDiscovery,
   parseDiscovery,
@@ -150,6 +153,9 @@ describe("package hygiene", () => {
     assertEquals(root.execQuery, execQuery);
     assertEquals(root.execMutation, execMutation);
     assertEquals(root.execStream, execStream);
+    assertEquals(root.execQueryEncoded, execQueryEncoded);
+    assertEquals(root.execMutationEncoded, execMutationEncoded);
+    assertEquals(root.execStreamEncoded, execStreamEncoded);
     assertEquals((root as Record<string, unknown>).serializeApiTree, undefined);
     assertEquals(typeof schemaSubpath.serializeApiTree, "function");
     assertEquals(schemaSubpath.serializeApiTree, serializeApiTree);
@@ -164,6 +170,9 @@ describe("package hygiene", () => {
     assertEquals(clientSubpath.execQuery, execQuery);
     assertEquals(clientSubpath.execMutation, execMutation);
     assertEquals(clientSubpath.execStream, execStream);
+    assertEquals(clientSubpath.execQueryEncoded, execQueryEncoded);
+    assertEquals(clientSubpath.execMutationEncoded, execMutationEncoded);
+    assertEquals(clientSubpath.execStreamEncoded, execStreamEncoded);
     assertEquals(clientSubpath.query, query);
     assertEquals(clientSubpath.queryToObject, queryToObject);
     assertEquals(clientSubpath.PATH, PATH);
@@ -449,6 +458,9 @@ describe("package hygiene", () => {
       "execQuery",
       "execMutation",
       "execStream",
+      "execQueryEncoded",
+      "execMutationEncoded",
+      "execStreamEncoded",
       "query",
       "queryToObject",
       "PATH",

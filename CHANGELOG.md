@@ -5,6 +5,18 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.2.2] - 2026-12-31
+
+Protocol version remains `1`.
+
+### Added
+
+- Client encoded execution helpers `execQueryEncoded`, `execMutationEncoded`,
+  and `execStreamEncoded`, which accept already-encoded `args` and optional
+  direct `meta` values, forward them without codec re-encoding, and decode
+  responses or stream items with the selected codec. Supplying `meta` requires
+  `codec: "web"`; the `"json"` codec never emits `meta`.
+
 ## [0.2.1] - 2026-12-30
 
 Protocol version remains `1`.

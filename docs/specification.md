@@ -145,7 +145,7 @@ Discovery and API tree shapes are defined normatively in
 [`src/discovery.ts`](../src/discovery.ts). That file is the single source of truth for `TGP_PROTOCOL_VERSION`, `TGPCodecName`, `TGPGetMode`, all `Api*`
 types, `DiscoveryV1` and `TGPDiscovery`.
 
-Discovery is optional for endpoint calls: a client that already knows the endpoint path and how to call it can call the endpoint directly without fetching discovery.
+Discovery is optional for endpoint calls: a client that already knows the endpoint path and how to call it can call the endpoint directly without fetching discovery. The client also exposes `execQueryEncoded`, `execMutationEncoded`, and `execStreamEncoded` for callers supplying already-encoded `args` and optional direct `meta` wire values; these forward the encoded inputs without re-encoding while still decoding results with the selected codec. Supplying `meta` requires the `"web"` codec.
 
 ### Protocol Version
 
