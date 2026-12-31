@@ -348,13 +348,15 @@ const query = stringifyGetQuery(argsEnvelope.args, argsEnvelope.meta);
 ### Serializing an API tree
 
 `serializeApiTree(api)` converts an `ApiTree` into deterministic, self-contained
-TypeScript source. Each endpoint keeps its kind through an `@endpoint` JSDoc tag
-and maps directly to its declared return or streamed item type.
+TypeScript source. Each exported entry interface carries an `@entry` JSDoc tag,
+and each endpoint keeps its kind through an `@endpoint` JSDoc tag and maps
+directly to its declared return or streamed item type.
 
 ```ts
 import { serializeApiTree } from "typed-graph-protocol/schema";
 
 const source = serializeApiTree(api);
+// /** @entry */
 // export interface Graph {
 //   /** @endpoint query */
 //   todos: (limit?: number) => string[];

@@ -125,12 +125,11 @@ function renderJsDoc(comment: string, indentation: string): string[] {
   ];
 }
 
-function renderEndpointJsDoc(
+function renderTaggedJsDoc(
   comment: string | undefined,
-  endpointType: ApiEndpointType,
+  tag: string,
   indentation: string,
 ): string[] {
-  const tag = `@endpoint ${endpointType}`;
   if (comment === undefined) {
     return [`${indentation}/** ${tag} */`];
   }
@@ -144,6 +143,14 @@ function renderEndpointJsDoc(
     `${indentation} * ${tag}`,
     `${indentation} */`,
   ];
+}
+
+function renderEndpointJsDoc(
+  comment: string | undefined,
+  endpointType: ApiEndpointType,
+  indentation: string,
+): string[] {
+  return renderTaggedJsDoc(comment, `@endpoint ${endpointType}`, indentation);
 }
 
 function renderLiteral(value: string | number | boolean | null): string {
@@ -306,10 +313,7 @@ function renderNodeProperty(node: ApiNode, level: number): string[] {
 
 function renderEntry(namespace: ApiNamespace): string[] {
   assertIdentifier(namespace.name, "entry namespace");
-  const lines: string[] = [];
-  if (namespace.comment !== undefined) {
-    lines.push(...renderJsDoc(namespace.comment, ""));
-  }
+  const lines: string[] = [...renderTaggedJsDoc(namespace.comment, "@entry", "")];
   if (namespace.children.length === 0) {
     lines.push(`export interface ${namespace.name} {}`);
     return lines;

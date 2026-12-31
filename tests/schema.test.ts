@@ -49,7 +49,8 @@ describe("serializeApiTree", () => {
     const output = serializeApiTree(api);
     assertEquals(
       output,
-      `export interface Graph {
+      `/** @entry */
+export interface Graph {
   /** @endpoint query */
   hello: (name: string) => string;
   /** @endpoint mutation */
@@ -288,7 +289,10 @@ export interface Container<T> {
     const output = serializeApiTree(api);
     assertEquals(
       output,
-      `/** Admin API */
+      `/**
+ * Admin API
+ * @entry
+ */
 export interface Admin {
   /** Profiles */
   "user-profiles": {
@@ -341,7 +345,8 @@ export interface Profile {}
     assertStringIncludes(output, "streamOne: () => number;");
     assertEquals(
       output,
-      `export interface Ops {
+      `/** @entry */
+export interface Ops {
   /**
    * Query one
    * @endpoint query
@@ -355,6 +360,62 @@ export interface Profile {}
 `,
     );
     assertEquals(output.includes("import "), false);
+    assertValidTypeScript(output);
+  });
+
+  test("emits entry JSDoc for empty, commented, multiline and blank comments only on entries", () => {
+    const api: ApiTree = {
+      entries: [
+        namespace("Empty", []),
+        namespace("Commented", [], "Entry docs"),
+        namespace("BlankComment", [], ""),
+        namespace("Multiline", [], "First line\n\nSecond line"),
+      ],
+      types: [
+        {
+          name: "NamedInterface",
+          kind: "interface",
+          comment: "Named docs",
+          properties: [],
+        },
+        {
+          name: "NamedAlias",
+          kind: "alias",
+          type: primitive("string"),
+        },
+      ],
+    };
+
+    const output = serializeApiTree(api);
+    assertEquals(
+      output,
+      `/** @entry */
+export interface Empty {}
+
+/**
+ * Entry docs
+ * @entry
+ */
+export interface Commented {}
+
+/** @entry */
+export interface BlankComment {}
+
+/**
+ * First line
+ *
+ * Second line
+ * @entry
+ */
+export interface Multiline {}
+
+/** Named docs */
+export interface NamedInterface {}
+
+export type NamedAlias = string;
+`,
+    );
+    assertEquals((output.match(/@entry/g) ?? []).length, 4);
     assertValidTypeScript(output);
   });
 
@@ -391,7 +452,8 @@ export interface Profile {}
     const output = serializeApiTree(api);
     assertEquals(
       output,
-      `export interface Graph {
+      `/** @entry */
+export interface Graph {
   /** @endpoint query */
   hello: () => string;
 }
